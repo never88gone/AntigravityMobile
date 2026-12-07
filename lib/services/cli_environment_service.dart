@@ -16,6 +16,8 @@ class CliEnvironmentService {
 
   String _cachedCliPath = '';
   String _cachedCliVersion = '';
+  List<CliModelInfo> _cachedModels = const [];
+  DateTime? _modelsCachedAt;
 
   String homeDir() =>
       Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? '';
@@ -129,26 +131,39 @@ class CliEnvironmentService {
     return _cachedCliVersion;
   }
 
-  Future<List<CliModelInfo>> listModels() async {
+  Future<List<CliModelInfo>> listModels({bool forceRefresh = false}) async {
+    final now = DateTime.now();
+    if (!forceRefresh &&
+        _cachedModels.isNotEmpty &&
+        _modelsCachedAt != null &&
+        now.difference(_modelsCachedAt!) < const Duration(minutes: 5)) {
+      return _cachedModels;
+    }
     final cliPath = await requireCliPath();
     final res = await Process.run(
       cliPath,
       ['models'],
       environment: await buildCliEnv(),
     );
-    final lines = res.stdout
+    final raw = res.stdout
         .toString()
-        .split(RegExp(r'\r?\n'))
-        .map((e) => e.replaceAll(RegExp(r'^[\s\r⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]+'), '').trim())
+        .replaceAll(RegExp(r'\x1B\[[0-9;?]*[A-Za-z]'), '');
+    final lines = raw
+        .split(RegExp(r'[\r\n]+'))
+        .map((e) => e.replaceAll(RegExp(r'^[\s⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]+'), '').trim())
         .where((e) => e.isNotEmpty && !e.startsWith('Fetching'))
         .toList();
 
     final models = <CliModelInfo>[];
     for (final line in lines) {
-      final m = RegExp(r'^([a-zA-Z0-9._-]+)\s{2,}(.+)$').firstMatch(line);
+      final m = RegExp(r'^([a-zA-Z0-9._-]+)(?:\t+|\s{2,})(.+)$').firstMatch(line);
       if (m != null) {
         models.add(CliModelInfo(id: m.group(1)!, displayName: m.group(2)!.trim()));
       }
+    }
+    if (models.isNotEmpty) {
+      _cachedModels = models;
+      _modelsCachedAt = now;
     }
     return models;
   }

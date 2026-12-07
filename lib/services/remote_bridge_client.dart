@@ -42,7 +42,7 @@ class RemoteBridgeClient implements AntigravityClient {
   Future<Map<String, dynamic>> _get(String path) async {
     final resp = await _http
         .get(_uri(path), headers: _headers)
-        .timeout(const Duration(seconds: 15));
+        .timeout(const Duration(seconds: 30));
     return _decodeResponse(resp);
   }
 
