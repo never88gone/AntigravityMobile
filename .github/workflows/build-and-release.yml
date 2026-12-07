@@ -1,0 +1,300 @@
+name: Build & Release (Android, iOS TestFlight, macOS, Windows)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish_testflight:
+        description: '上传 iOS 正式签名包并自动分发至 TestFlight 公开测试组'
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: thl-antigravity-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TZ: 'Asia/Shanghai'
+  APP_VERSION: '1.0.0'
+
+jobs:
+  verify:
+    name: 静态检查与单元测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  android:
+    name: Android APK 打包
+    needs: [verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: 注入临时 Android Release 签名
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: python .github/ci/configure_android_signing.py
+      - name: 构建 1.0.0 Release APK（通用包与分 ABI 包）
+        run: |
+          build_num=$(python3 -c "import sys; sys.path.insert(0,'.github/ci'); import build_info; print(build_info.android_build_number())")
+          flutter pub get
+          flutter build apk --release --no-pub --build-name=1.0.0 --build-number="$build_num"
+          flutter build apk --release --split-per-abi --no-pub --build-name=1.0.0 --build-number="$build_num"
+          mkdir -p dist/android
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/android/THLAntigravity-1.0.0-android.apk"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            src="build/app/outputs/flutter-apk/app-${abi}-release.apk"
+            [ -f "$src" ] && cp "$src" "dist/android/THLAntigravity-1.0.0-android-${abi}.apk"
+          done
+      - name: 清理临时 Android 签名凭证
+        if: always()
+        run: python .github/ci/configure_android_signing.py --clean
+      - name: 上传 Android 构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-packages
+          path: dist/android/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  ios:
+    name: iOS 打包并分发至 TestFlight 公开组
+    needs: [verify]
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter config --enable-ios
+      - name: 配置 iOS 签名钥匙串与描述文件
+        id: signing
+        env:
+          CERT_B64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          CERT_PWD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          PROFILE_B64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+        run: |
+          if [ -n "$CERT_B64" ] && [ -n "$CERT_PWD" ] && [ -n "$PROFILE_B64" ]; then
+            echo "has_signing=true" >> "$GITHUB_OUTPUT"
+            security create-keychain -p "ci_tmp_pwd" build.keychain
+            security default-keychain -s build.keychain
+            security unlock-keychain -p "ci_tmp_pwd" build.keychain
+            security set-keychain-settings -lut 21600 build.keychain
+            echo "$CERT_B64" | base64 --decode > cert.p12
+            security import cert.p12 -k build.keychain -P "$CERT_PWD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "ci_tmp_pwd" build.keychain
+            rm -f cert.p12
+            mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+            echo "$PROFILE_B64" | base64 --decode > /tmp/ios.mobileprovision
+            UUID=$(security cms -D -i /tmp/ios.mobileprovision 2>/dev/null | grep -A1 '<key>UUID</key>' | grep '<string>' | sed -E 's/.*<string>(.*)<\/string>.*/\1/' || true)
+            if [ -n "$UUID" ]; then
+              cp /tmp/ios.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/${UUID}.mobileprovision
+            fi
+            cp /tmp/ios.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/thl_antigravity_ios_appstore.mobileprovision
+            rm -f /tmp/ios.mobileprovision
+          else
+            echo "has_signing=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: 构建 iOS 1.0.0 安装包
+        run: |
+          build_num=$(python3 -c "import sys; sys.path.insert(0,'.github/ci'); import build_info; print(build_info.apple_build_number())")
+          flutter pub get
+          mkdir -p dist/ios
+          if [ "${{ steps.signing.outputs.has_signing }}" = "true" ]; then
+            flutter build ipa --release --no-pub --build-name=1.0.0 --build-number="$build_num" --export-options-plist=ios/ExportOptions.plist
+            cp build/ios/ipa/*.ipa "dist/ios/THLAntigravity-1.0.0-ios.ipa"
+          else
+            flutter build ios --release --no-codesign --no-pub --build-name=1.0.0 --build-number="$build_num"
+            mkdir -p dist/ios/Payload
+            cp -R build/ios/iphoneos/Runner.app dist/ios/Payload/
+            (cd dist/ios && zip -qry "THLAntigravity-1.0.0-ios-unsigned.ipa" Payload)
+            rm -rf dist/ios/Payload
+          fi
+      - name: 上传 iOS 至 App Store Connect 并发布 TestFlight 公开组
+        if: >-
+          steps.signing.outputs.has_signing == 'true' &&
+          (github.event_name == 'push' || inputs.publish_testflight == true)
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          if [ -z "$APP_STORE_CONNECT_KEY_ID" ] || [ -z "$APP_STORE_CONNECT_ISSUER_ID" ] || [ -z "$APP_STORE_CONNECT_PRIVATE_KEY" ]; then
+            echo "::warning::未配置 APP_STORE_CONNECT_* Secrets，跳过 TestFlight 上传。"
+            exit 0
+          fi
+          python -m pip install --quiet pyjwt cryptography certifi
+          mkdir -p ~/.appstoreconnect/private_keys
+          if [[ "$APP_STORE_CONNECT_PRIVATE_KEY" == *"BEGIN PRIVATE KEY"* ]]; then
+            echo "$APP_STORE_CONNECT_PRIVATE_KEY" > ~/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8
+          else
+            echo "$APP_STORE_CONNECT_PRIVATE_KEY" | base64 --decode > ~/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8
+          fi
+          chmod 600 ~/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8
+          ipa="dist/ios/THLAntigravity-1.0.0-ios.ipa"
+          xcrun altool --upload-app -f "$ipa" -t ios --apiKey "$APP_STORE_CONNECT_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" || true
+          python .github/ci/publish_testflight.py --ipa "$ipa" --report dist/ios/testflight-release.json || true
+      - name: 清理临时钥匙串与私钥
+        if: always()
+        run: |
+          security delete-keychain build.keychain 2>/dev/null || true
+          rm -rf ~/.appstoreconnect
+      - name: 上传 iOS 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-packages
+          path: dist/ios/*
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    name: macOS DMG 打包
+    needs: [verify]
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter config --enable-macos-desktop
+      - name: 构建并打包 macOS 1.0.0 DMG
+        env:
+          DEV_ID_B64: ${{ secrets.MACOS_DEVELOPER_ID_P12_BASE64 }}
+          DEV_ID_PWD: ${{ secrets.MACOS_DEVELOPER_ID_PASSWORD }}
+        run: |
+          build_num=$(python3 -c "import sys; sys.path.insert(0,'.github/ci'); import build_info; print(build_info.apple_build_number())")
+          flutter pub get
+          flutter build macos --release --no-pub --build-name=1.0.0 --build-number="$build_num"
+          app_path="build/macos/Build/Products/Release/thl_antigravity.app"
+          if [ -n "$DEV_ID_B64" ] && [ -n "$DEV_ID_PWD" ]; then
+            security create-keychain -p "ci_tmp_pwd" build.keychain
+            security default-keychain -s build.keychain
+            security unlock-keychain -p "ci_tmp_pwd" build.keychain
+            echo "$DEV_ID_B64" | base64 --decode > devid.p12
+            security import devid.p12 -k build.keychain -P "$DEV_ID_PWD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "ci_tmp_pwd" build.keychain
+            rm -f devid.p12
+            identity=$(security find-identity -v -p codesigning build.keychain | grep -oE '"Developer ID Application:[^"]+"' | head -n1 | tr -d '"')
+            if [ -n "$identity" ]; then
+              codesign --force --deep --sign "$identity" --entitlements macos/Runner/Release.entitlements --options runtime "$app_path"
+            fi
+          fi
+          mkdir -p dist/macos/dmg_stage
+          ditto "$app_path" "dist/macos/dmg_stage/糖葫芦重力.app"
+          ln -s /Applications "dist/macos/dmg_stage/Applications"
+          hdiutil create -volname "糖葫芦重力" -srcfolder dist/macos/dmg_stage -ov -format UDZO "dist/macos/THLAntigravity-1.0.0-macos.dmg"
+          rm -rf dist/macos/dmg_stage
+          security delete-keychain build.keychain 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-packages
+          path: dist/macos/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: Windows 便携包打包
+    needs: [verify]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter config --enable-windows-desktop
+      - name: 构建 Windows 1.0.0 便携压缩包
+        shell: pwsh
+        run: |
+          $buildNum = python -c "import sys; sys.path.insert(0,'.github/ci'); import build_info; print(build_info.android_build_number())"
+          flutter pub get
+          flutter build windows --release --no-pub --build-name=1.0.0 --build-number=$buildNum
+          New-Item -ItemType Directory -Force -Path dist/windows | Out-Null
+          $stage = "dist/windows/THLAntigravity-1.0.0"
+          Copy-Item -Recurse -Force "build/windows/x64/runner/Release" $stage
+          Compress-Archive -Path $stage -DestinationPath "dist/windows/THLAntigravity-1.0.0-windows-x64.zip" -Force
+          Remove-Item -Recurse -Force $stage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-packages
+          path: dist/windows/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: 发布至 GitHub Release (v1.0.0)
+    needs: [android, ios, macos, windows]
+    if: always() && (needs.android.result == 'success' || needs.ios.result == 'success' || needs.macos.result == 'success' || needs.windows.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: 汇总产物并更新 v1.0.0 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          find artifacts -type f \( -name "*.apk" -o -name "*.ipa" -o -name "*.dmg" -o -name "*.zip" \) -exec cp {} release/ \;
+          (cd release && sha256sum * > SHA256SUMS.txt)
+          bj_time=$(TZ='Asia/Shanghai' date '+%Y-%m-%d %H:%M:%S')
+          {
+            printf '## 糖葫芦重力 (THL Antigravity) v1.0.0\n\n'
+            printf '> 最近构建时间：%s (北京时间) · Commit: `%s`\n\n' "$bj_time" "${{ github.sha }}"
+            printf '### 跨平台安装说明\n'
+            printf '%s\n' '- **Android**：下载 `THLAntigravity-1.0.0-android.apk`（通用包）或 `arm64-v8a` 分包直接安装。'
+            printf '%s\n' '- **macOS**：下载 `THLAntigravity-1.0.0-macos.dmg` 拖入 Applications 安装。'
+            printf '%s\n' '- **Windows**：下载 `THLAntigravity-1.0.0-windows-x64.zip` 解压运行。'
+            printf '%s\n' '- **iOS**：通过 TestFlight 公开组安装或下载 IPA 自签。'
+          } > notes.md
+          if gh release view v1.0.0 --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload v1.0.0 release/* --repo "$REPO" --clobber
+            gh release edit v1.0.0 --repo "$REPO" --title "糖葫芦重力 v1.0.0" --notes-file notes.md --target "${{ github.sha }}"
+          else
+            gh release create v1.0.0 release/* --repo "$REPO" --title "糖葫芦重力 v1.0.0" --notes-file notes.md --target "${{ github.sha }}"
+          fi

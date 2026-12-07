@@ -1,0 +1,63 @@
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+build/
+dist/
+.fvm/
+
+# Android / Gradle / 签名秘钥（严禁提交仓库）
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/app/src/main/jniLibs/
+*.jks
+*.keystore
+key.properties
+key_debug.properties
+key*.properties
+
+# Apple / Xcode / 证书与描述文件（严禁提交仓库）
+*.p12
+*.pfx
+*.p8
+*.cer
+*.key
+*.pem
+*.mobileprovision
+*.provisionprofile
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/ephemeral/
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+macos/Pods/
+macos/.symlinks/
+macos/Flutter/ephemeral/
+macos/Flutter/Generated.xcconfig
+macos/Flutter/flutter_export_environment.sh
+**/*.xcframework/
+**/xcuserdata/
+fastlane/
+**/fastlane/
+
+# Windows 生成文件
+windows/flutter/generated_plugin_registrant.*
+windows/flutter/generated_plugins.cmake
+
+# 环境变量与本地缓存
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+*.iml
+*.log
+__pycache__/
+*.pyc
+.venv/
+venv/
+.agents/
+.claude/

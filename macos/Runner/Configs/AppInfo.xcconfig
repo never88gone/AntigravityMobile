@@ -1,0 +1,7 @@
+PRODUCT_NAME = thl_antigravity
+
+// The application's bundle identifier
+PRODUCT_BUNDLE_IDENTIFIER = com.never88gone.antigravitymobile
+
+// The copyright displayed in application information
+PRODUCT_COPYRIGHT = Copyright © 2026 com.never88gone. All rights reserved.

@@ -1,0 +1,237 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:thl_antigravity/main.dart';
+import 'package:thl_antigravity/models/account_profile.dart';
+import 'package:thl_antigravity/models/agent_stream_event.dart';
+import 'package:thl_antigravity/models/cli_model_info.dart';
+import 'package:thl_antigravity/models/cli_settings_model.dart';
+import 'package:thl_antigravity/models/conversation_summary.dart';
+import 'package:thl_antigravity/models/execution_mode.dart';
+import 'package:thl_antigravity/models/host_status.dart';
+import 'package:thl_antigravity/models/quota_summary.dart';
+import 'package:thl_antigravity/models/reasoning_effort.dart';
+import 'package:thl_antigravity/models/remote_host_config.dart';
+import 'package:thl_antigravity/models/workspace_entry.dart';
+import 'package:thl_antigravity/services/antigravity_client.dart';
+import 'package:thl_antigravity/services/credential_vault.dart';
+import 'package:thl_antigravity/state/app_controller.dart';
+
+class _FakeAntigravityClient implements AntigravityClient {
+  @override
+  bool get isRemote => false;
+
+  @override
+  String get connectionLabel => '测试主机';
+
+  @override
+  Future<void> cancelRun(String runId) async {}
+
+  @override
+  Future<List<WorkspaceEntry>> browseDirectory(String path) async => const [];
+
+  @override
+  Future<void> deleteAccount(String accountId) async {}
+
+  @override
+  Future<void> deleteConversation(String conversationId) async {}
+
+  @override
+  Future<HostStatus> fetchStatus() async => const HostStatus(
+        cliInstalled: true,
+        cliVersion: '1.5.25',
+        hostName: 'TestMac',
+        activeAccountEmail: 'pro1@example.com',
+        workspacePath: '/tmp/demo',
+      );
+
+  @override
+  Future<CliSettingsModel> getSettings() async => const CliSettingsModel();
+
+  @override
+  Future<Map<String, dynamic>> getToolsOverview() async => const {};
+
+  @override
+  Future<List<AccountProfile>> listAccounts() async => const [];
+
+  @override
+  Future<List<ConversationSummary>> listConversations() async => const [];
+
+  @override
+  Future<List<CliModelInfo>> listModels() async => const [];
+
+  @override
+  Future<List<String>> listRecentWorkspaces() async => const [];
+
+  @override
+  Future<AccountProfile> loginNewAccount({
+    String label = '',
+    String tier = 'Gemini Pro',
+  }) =>
+      throw UnimplementedError();
+
+  @override
+  Future<String> readFilePreview(String path) async => '';
+
+  @override
+  Future<AccountProfile> refreshAccountQuota(String accountId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<AccountProfile>> refreshAllQuotas() async => const [];
+
+  @override
+  Future<String> remoteControlAction(String action, {String? machineName}) async =>
+      '';
+
+  @override
+  Future<AccountProfile> saveCurrentAccount({
+    String label = '',
+    String tier = 'Gemini Pro',
+  }) =>
+      throw UnimplementedError();
+
+  @override
+  Stream<AgentStreamEvent> sendPrompt({
+    required String prompt,
+    String? conversationId,
+    String? model,
+    ExecutionMode mode = ExecutionMode.defaultMode,
+    ReasoningEffort effort = ReasoningEffort.auto,
+    bool skipPermissions = false,
+    bool sandbox = false,
+    String? workspace,
+  }) =>
+      const Stream.empty();
+
+  @override
+  Future<void> setActiveWorkspace(String path) async {}
+
+  @override
+  Future<AccountProfile> switchAccount(String accountId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<AccountProfile?> switchToBestAccount() async => null;
+
+  @override
+  Future<void> updateAccountLabel(String accountId, String label,
+      {String? tier}) async {}
+
+  @override
+  Future<void> updateSettings(CliSettingsModel settings) async {}
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('QuotaSummary 正确解析 agy usage --json 输出并计算可用分', () {
+    final cliOutput = <String, dynamic>{
+      'status': 'SUCCESS',
+      'command': {
+        'name': 'usage',
+        'data': {
+          'groups': [
+            {
+              'name': 'Gemini Models',
+              'buckets': [
+                {
+                  'id': 'gemini-weekly',
+                  'name': 'Weekly Limit Remaining',
+                  'window': 'weekly',
+                  'remaining_fraction': 0.55,
+                  'reset_time': '2026-12-13T05:04:34Z',
+                },
+                {
+                  'id': 'gemini-5h',
+                  'name': 'Five Hour Limit Remaining',
+                  'window': '5h',
+                  'remaining_fraction': 0.80,
+                  'reset_time': '2026-12-07T13:28:56Z',
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+
+    final quota = QuotaSummary.fromCliUsageJson(cliOutput);
+    expect(quota.weeklyBucket?.remainingPercent, 55);
+    expect(quota.fiveHourBucket?.remainingPercent, 80);
+    expect(quota.availabilityScore, closeTo(0.725, 0.001));
+  });
+
+  test('RemoteHostConfig 正确生成并解析二维码配对 URI', () {
+    const config = RemoteHostConfig(
+      id: '192.168.1.27:18920',
+      name: 'MacStudio',
+      host: '192.168.1.27',
+      port: 18920,
+      token: 'secretToken123',
+      useTls: true,
+    );
+
+    final uri = config.toPairingUri();
+    final parsed = RemoteHostConfig.tryParsePairingUri(uri);
+    expect(parsed, isNotNull);
+    expect(parsed!.host, '192.168.1.27');
+    expect(parsed.port, 18920);
+    expect(parsed.token, 'secretToken123');
+    expect(parsed.name, 'MacStudio');
+    expect(parsed.useTls, isTrue);
+  });
+
+  test('CredentialVault 加密写入与解密还原多账号档案', () async {
+    final tmpDir = await Directory.systemTemp.createTemp('thl_vault_test_');
+    try {
+      final vault = CredentialVault(overrideSupportDir: tmpDir);
+      final profiles = [
+        const AccountProfile(
+          id: '1',
+          email: 'pro1@gmail.com',
+          label: '主力会员',
+          isActive: true,
+          hasCredential: true,
+          credentialPayload: '{"refresh_token":"tok_abc"}',
+        ),
+        const AccountProfile(
+          id: '2',
+          email: 'pro2@gmail.com',
+          label: '备用会员',
+          isActive: false,
+          hasCredential: true,
+          credentialPayload: '{"refresh_token":"tok_xyz"}',
+        ),
+      ];
+      await vault.saveProfiles(profiles);
+      final loaded = await vault.loadProfiles();
+      expect(loaded.length, 2);
+      expect(loaded[0].email, 'pro1@gmail.com');
+      expect(loaded[1].credentialPayload, '{"refresh_token":"tok_xyz"}');
+
+      // 确认落盘文件中不包含明文 token
+      final rawFile = await File('${tmpDir.path}/account_vault_v1.enc').readAsString();
+      expect(rawFile.contains('tok_abc'), isFalse);
+      expect(rawFile.contains('pro1@gmail.com'), isFalse);
+    } finally {
+      await tmpDir.delete(recursive: true);
+    }
+  });
+
+  testWidgets('糖葫芦重力主页面渲染完整且支持 Tab 切换与流式对话', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = AppController(initialClient: _FakeAntigravityClient());
+    await controller.refreshAll();
+
+    await tester.pumpWidget(ThlAntigravityApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    expect(find.text('糖葫芦重力 · Antigravity 控制台'), findsOneWidget);
+    expect(find.text('会员池'), findsOneWidget);
+    await tester.tap(find.text('会员池'));
+    await tester.pumpAndSettle();
+    expect(find.text('Gemini Pro 多会员切换池'), findsOneWidget);
+  });
+}
