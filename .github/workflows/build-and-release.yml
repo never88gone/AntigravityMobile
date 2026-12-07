@@ -87,7 +87,7 @@ jobs:
   ios:
     name: iOS 打包并分发至 TestFlight 公开组
     needs: [verify]
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -183,7 +183,7 @@ jobs:
   macos:
     name: macOS DMG 打包
     needs: [verify]
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
