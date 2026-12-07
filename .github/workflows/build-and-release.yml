@@ -65,8 +65,8 @@ jobs:
         run: |
           build_num=$(python3 -c "import sys; sys.path.insert(0,'.github/ci'); import build_info; print(build_info.android_build_number())")
           flutter pub get
-          flutter build apk --release --no-pub --build-name=1.0.0 --build-number="$build_num"
-          flutter build apk --release --split-per-abi --no-pub --build-name=1.0.0 --build-number="$build_num"
+          flutter build apk --release --no-pub --android-skip-build-dependency-validation --build-name=1.0.0 --build-number="$build_num"
+          flutter build apk --release --split-per-abi --no-pub --android-skip-build-dependency-validation --build-name=1.0.0 --build-number="$build_num"
           mkdir -p dist/android
           cp build/app/outputs/flutter-apk/app-release.apk "dist/android/THLAntigravity-1.0.0-android.apk"
           for abi in arm64-v8a armeabi-v7a x86_64; do
@@ -133,6 +133,7 @@ jobs:
           flutter pub get
           mkdir -p dist/ios
           if [ "${{ steps.signing.outputs.has_signing }}" = "true" ]; then
+            python .github/ci/configure_ios_manual_signing.py
             flutter build ipa --release --no-pub --build-name=1.0.0 --build-number="$build_num" --export-options-plist=ios/ExportOptions.plist
             cp build/ios/ipa/*.ipa "dist/ios/THLAntigravity-1.0.0-ios.ipa"
           else
@@ -164,8 +165,8 @@ jobs:
           fi
           chmod 600 ~/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8
           ipa="dist/ios/THLAntigravity-1.0.0-ios.ipa"
-          xcrun altool --upload-app -f "$ipa" -t ios --apiKey "$APP_STORE_CONNECT_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" || true
-          python .github/ci/publish_testflight.py --ipa "$ipa" --report dist/ios/testflight-release.json || true
+          xcrun altool --upload-app -f "$ipa" -t ios --apiKey "$APP_STORE_CONNECT_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
+          python .github/ci/publish_testflight.py --ipa "$ipa" --report dist/ios/testflight-release.json
       - name: 清理临时钥匙串与私钥
         if: always()
         run: |
