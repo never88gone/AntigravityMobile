@@ -51,9 +51,14 @@ def api_request(path: str, token: str, method: str = "GET", body: dict | None = 
     }
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, context=ctx, timeout=35) as resp:
-        raw = resp.read().decode("utf-8")
-        return json.loads(raw) if raw else {}
+    try:
+        with urllib.request.urlopen(req, context=ctx, timeout=35) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as err:
+        err_body = err.read().decode("utf-8", errors="replace")
+        print(f"HTTP {err.code} {method} {url}: {err_body}", flush=True)
+        raise
 
 
 def request_retry(path: str, key_id: str, issuer_id: str, priv: str, method: str = "GET", body: dict | None = None) -> dict:
@@ -109,6 +114,50 @@ def find_or_create_public_group(req, app_id: str, group_name: str) -> dict:
         },
     )
     return created["data"]
+
+
+def ensure_beta_app_localization(req, app_id: str) -> None:
+    app_locs = req(f"/apps/{app_id}/betaAppLocalizations")["data"]
+    default_desc = (
+        "糖葫芦重力 (THL Antigravity) 是跨平台 Antigravity CLI 移动控制台："
+        "手机端远程连接桌面主机，随时切换多 Gemini Pro 会员账号、监控账号额度、预览工作区代码并续聊会话。"
+    )
+    zh = next((r for r in app_locs if r["attributes"].get("locale") == "zh-Hans"), None)
+    if zh:
+        attrs = zh.get("attributes", {})
+        patch_attrs = {}
+        if not attrs.get("description"):
+            patch_attrs["description"] = default_desc
+        if not attrs.get("feedbackEmail"):
+            patch_attrs["feedbackEmail"] = "support@thltv.com"
+        if patch_attrs:
+            req(
+                f"/betaAppLocalizations/{zh['id']}",
+                method="PATCH",
+                body={
+                    "data": {
+                        "type": "betaAppLocalizations",
+                        "id": zh["id"],
+                        "attributes": patch_attrs,
+                    }
+                },
+            )
+    elif not app_locs:
+        req(
+            "/betaAppLocalizations",
+            method="POST",
+            body={
+                "data": {
+                    "type": "betaAppLocalizations",
+                    "attributes": {
+                        "locale": "zh-Hans",
+                        "description": default_desc,
+                        "feedbackEmail": "support@thltv.com",
+                    },
+                    "relationships": {"app": {"data": {"type": "apps", "id": app_id}}},
+                }
+            },
+        )
 
 
 def select_build(response: dict, build_number: str, version: str) -> dict | None:
@@ -204,7 +253,16 @@ def main() -> None:
             },
         )
 
+    ensure_beta_app_localization(req, app_id)
     group = find_or_create_public_group(req, app_id, args.group_name)
+    group_builds = req(f"/betaGroups/{group['id']}/relationships/builds")["data"]
+    if not any(b["id"] == build_id for b in group_builds):
+        req(
+            f"/betaGroups/{group['id']}/relationships/builds",
+            method="POST",
+            body={"data": [{"type": "builds", "id": build_id}]},
+        )
+
     beta_detail = req(f"/builds/{build_id}/buildBetaDetail")["data"]
     if beta_detail["attributes"].get("externalBuildState") == "READY_FOR_BETA_SUBMISSION":
         req(
@@ -216,14 +274,6 @@ def main() -> None:
                     "relationships": {"build": {"data": {"type": "builds", "id": build_id}}},
                 }
             },
-        )
-
-    existing_groups = req(f"/builds/{build_id}/relationships/betaGroups")["data"]
-    if not any(g["id"] == group["id"] for g in existing_groups):
-        req(
-            f"/builds/{build_id}/relationships/betaGroups",
-            method="POST",
-            body={"data": [{"type": "betaGroups", "id": group["id"]}]},
         )
 
     final_state = req(f"/builds/{build_id}/buildBetaDetail")["data"]["attributes"].get("externalBuildState")
