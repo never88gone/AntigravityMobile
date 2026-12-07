@@ -9,14 +9,21 @@ import '../models/execution_mode.dart';
 import '../models/reasoning_effort.dart';
 import '../models/remote_host_config.dart';
 import 'desktop_cli_engine.dart';
+import 'lan_udp_responder.dart';
 
 /// 桌面端内置局域网/公网桥接服务：让 iOS / Android 手机端遥控电脑上的 Antigravity CLI 与多账号切换。
 class HostBridgeServer {
-  HostBridgeServer({required DesktopCliEngine engine}) : _engine = engine;
+  HostBridgeServer({
+    required DesktopCliEngine engine,
+    int udpListenPort = LanUdpResponder.defaultUdpPort,
+  })  : _engine = engine,
+        _udpListenPort = udpListenPort;
 
   final DesktopCliEngine _engine;
+  final int _udpListenPort;
   HttpServer? _server;
   nsd.Registration? _nsdRegistration;
+  LanUdpResponder? _udpResponder;
   final Set<WebSocket> _wsClients = {};
   String _token = '';
   int _port = 18920;
@@ -60,6 +67,12 @@ class HostBridgeServer {
 
     _server!.listen(_handleHttpRequest);
     await _registerMdns();
+    _udpResponder = LanUdpResponder(
+      httpPortProvider: () => _port,
+      addressesProvider: () => _lanAddresses,
+      listenPort: _udpListenPort,
+    );
+    await _udpResponder!.start();
   }
 
   Future<void> stop() async {
@@ -67,6 +80,8 @@ class HostBridgeServer {
       await ws.close();
     }
     _wsClients.clear();
+    await _udpResponder?.stop();
+    _udpResponder = null;
     if (_nsdRegistration != null) {
       try {
         await nsd.unregister(_nsdRegistration!);
@@ -158,6 +173,9 @@ class HostBridgeServer {
         'ok': true,
         'app': '糖葫芦重力',
         'host': Platform.localHostname,
+        'port': _port,
+        'platform': Platform.operatingSystem,
+        'addresses': _lanAddresses,
       });
       return;
     }

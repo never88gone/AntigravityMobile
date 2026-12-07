@@ -16,6 +16,9 @@ import 'package:thl_antigravity/models/remote_host_config.dart';
 import 'package:thl_antigravity/models/workspace_entry.dart';
 import 'package:thl_antigravity/services/antigravity_client.dart';
 import 'package:thl_antigravity/services/credential_vault.dart';
+import 'package:thl_antigravity/services/desktop_cli_engine.dart';
+import 'package:thl_antigravity/services/discovery_service.dart';
+import 'package:thl_antigravity/services/host_bridge_server.dart';
 import 'package:thl_antigravity/state/app_controller.dart';
 
 class _FakeAntigravityClient implements AntigravityClient {
@@ -220,7 +223,39 @@ void main() {
     }
   });
 
-  testWidgets('糖葫芦重力主页面渲染完整且支持 Tab 切换与流式对话', (tester) async {
+  test('HostBridgeServer + DiscoveryService 真实 UDP 广播与 HTTP 扫描可发现桌面主机', () async {
+    SharedPreferences.setMockInitialValues({
+      'thl_bridge_token': 'test_secret_token_never_leaked',
+    });
+    const testUdpPort = 28921;
+    final server = HostBridgeServer(
+      engine: DesktopCliEngine(),
+      udpListenPort: testUdpPort,
+    );
+    await server.start(preferredPort: 0);
+    final discovery = DiscoveryService(
+      udpPort: testUdpPort,
+      httpPort: server.port,
+      enableMdns: false,
+    );
+
+    try {
+      await discovery.startDiscovery(includeSubnetScan: true);
+      final hosts = discovery.currentHosts;
+      expect(hosts, isNotEmpty);
+      expect(hosts.any((h) => h.port == server.port), isTrue);
+      for (final host in hosts) {
+        // 发现广播仅下发非敏感主机元数据，绝对不得泄露配对令牌
+        expect(host.token, isEmpty);
+        expect(host.discoverySource, isNotEmpty);
+      }
+    } finally {
+      discovery.dispose();
+      await server.stop();
+    }
+  });
+
+  testWidgets('糖葫芦重力主页面渲染完整且支持 Tab 切换、设置页与联系方式', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final controller = AppController(initialClient: _FakeAntigravityClient());
     await controller.refreshAll();
@@ -233,5 +268,14 @@ void main() {
     await tester.tap(find.text('会员池'));
     await tester.pumpAndSettle();
     expect(find.text('Gemini Pro 多会员切换池'), findsOneWidget);
+
+    expect(find.text('设置'), findsOneWidget);
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('外观与主题'), findsOneWidget);
+    expect(find.text('联系我们与官方渠道'), findsOneWidget);
+    expect(find.text('https://www.thltv.com'), findsOneWidget);
+    expect(find.text('support@thltv.com'), findsOneWidget);
+    expect(find.text('https://t.me/tanghulutvos'), findsOneWidget);
   });
 }

@@ -59,6 +59,7 @@ class AppController extends ChangeNotifier {
   HostStatus? get hostStatus => _connection.hostStatus;
   List<RemoteHostConfig> get savedHosts => _connection.savedHosts;
   List<RemoteHostConfig> get discoveredHosts => _connection.discoveredHosts;
+  bool get isScanningLan => _connection.isScanningLan;
   RemoteHostConfig? get activeRemoteHost => _connection.activeRemoteHost;
 
   List<AccountProfile> get accounts => _accountPool.accounts;
@@ -102,7 +103,8 @@ class AppController extends ChangeNotifier {
     }
 
     _connection.loadSavedHosts(prefs);
-    await _connection.startDiscovery();
+    // 初始化桌面端桥接服务的同时，不阻塞首屏直接异步启动局域网发现
+    unawaited(_connection.startDiscovery());
 
     if (isDesktopHostSupported) {
       await _connection.initDesktopHost();
@@ -161,7 +163,9 @@ class AppController extends ChangeNotifier {
     if (switchedLocal) await refreshAll();
   }
 
-  Future<void> restartDiscovery() => _connection.discovery.startDiscovery();
+  Future<void> scanLanHosts() => _connection.startDiscovery();
+
+  Future<void> restartDiscovery() => scanLanHosts();
 
   Future<void> toggleBridgeServer(bool enable) async {
     if (bridgeServer == null) return;

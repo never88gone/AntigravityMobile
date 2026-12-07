@@ -2,15 +2,14 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 
 import '../models/remote_host_config.dart';
 import '../state/app_controller.dart';
 import '../theme/app_colors.dart';
-import '../widgets/cli_settings_card.dart';
 import '../widgets/host_bridge_card.dart';
 import 'qr_scanner_screen.dart';
 
+/// 主机管理页面：桌面端桥接服务二维码、多模局域网自动发现（mDNS / UDP 广播 / 子网扫描）与远程主机连接管理。
 class SettingsHostsScreen extends StatefulWidget {
   const SettingsHostsScreen({
     super.key,
@@ -24,26 +23,6 @@ class SettingsHostsScreen extends StatefulWidget {
 }
 
 class _SettingsHostsScreenState extends State<SettingsHostsScreen> {
-  String _appVersion = '1.0.0';
-  String _packageName = 'com.never88gone.antigravitymobile';
-
-  @override
-  void initState() {
-    super.initState();
-    _loadPackageInfo();
-  }
-
-  Future<void> _loadPackageInfo() async {
-    try {
-      final info = await PackageInfo.fromPlatform();
-      if (!mounted) return;
-      setState(() {
-        _appVersion = '${info.version}+${info.buildNumber}';
-        if (info.packageName.isNotEmpty) _packageName = info.packageName;
-      });
-    } catch (_) {}
-  }
-
   bool get _canUseCameraScanner =>
       !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
@@ -163,36 +142,11 @@ class _SettingsHostsScreenState extends State<SettingsHostsScreen> {
     }
   }
 
-  Future<void> _showCustomCliPathDialog() async {
-    final pathCtrl =
-        TextEditingController(text: widget.controller.hostStatus?.cliPath ?? '');
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('设置 Antigravity CLI 路径'),
-        content: TextField(
-          controller: pathCtrl,
-          decoration: const InputDecoration(
-            labelText: 'agy 可执行文件绝对路径',
-            hintText: '/Users/xxx/.local/bin/agy',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('保存并刷新'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) {
-      await widget.controller.localEngine?.setCustomCliPath(pathCtrl.text);
-      await widget.controller.refreshAll();
-    }
+  String _formatHostSubtitle(RemoteHostConfig host) {
+    final parts = <String>['${host.host}:${host.port}'];
+    if (host.platform.isNotEmpty) parts.add(host.platform);
+    if (host.discoverySource.isNotEmpty) parts.add(host.discoverySource);
+    return parts.join(' · ');
   }
 
   @override
@@ -203,8 +157,6 @@ class _SettingsHostsScreenState extends State<SettingsHostsScreen> {
     return ListenableBuilder(
       listenable: ctrl,
       builder: (context, _) {
-        final status = ctrl.hostStatus;
-
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -222,20 +174,45 @@ class _SettingsHostsScreenState extends State<SettingsHostsScreen> {
                             color: AppColors.coralRed),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: Text(
-                            '远程桌面主机连接',
-                            style: theme.textTheme.titleMedium
-                                ?.copyWith(fontWeight: FontWeight.bold),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '远程桌面主机连接',
+                                style: theme.textTheme.titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.bold),
+                              ),
+                              Text(
+                                ctrl.isScanningLan
+                                    ? '正在通过 mDNS + UDP 广播 + 子网并发探测搜索...'
+                                    : '支持 mDNS / UDP 广播 / HTTP 子网三模自动发现',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: ctrl.isScanningLan
+                                      ? AppColors.orbitalGold
+                                      : theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
+                        if (ctrl.isScanningLan)
+                          const Padding(
+                            padding: EdgeInsets.only(right: 8),
+                            child: SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
                         IconButton(
                           tooltip: '重新扫描局域网主机',
-                          onPressed: ctrl.restartDiscovery,
+                          onPressed:
+                              ctrl.isScanningLan ? null : ctrl.scanLanHosts,
                           icon: const Icon(Icons.radar_rounded),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -247,6 +224,14 @@ class _SettingsHostsScreenState extends State<SettingsHostsScreen> {
                                 size: 17),
                             label: const Text('扫码连接电脑'),
                           ),
+                        FilledButton.tonalIcon(
+                          onPressed:
+                              ctrl.isScanningLan ? null : ctrl.scanLanHosts,
+                          icon: const Icon(Icons.wifi_find_rounded, size: 17),
+                          label: Text(
+                            ctrl.isScanningLan ? '正在扫描...' : '扫描局域网',
+                          ),
+                        ),
                         OutlinedButton.icon(
                           onPressed: () => _showConnectDialog(),
                           icon: const Icon(Icons.add_link_rounded, size: 17),
@@ -256,7 +241,8 @@ class _SettingsHostsScreenState extends State<SettingsHostsScreen> {
                     ),
                     if (ctrl.discoveredHosts.isNotEmpty) ...[
                       const SizedBox(height: 14),
-                      Text('局域网发现的电脑：', style: theme.textTheme.labelMedium),
+                      Text('局域网发现的主机 (${ctrl.discoveredHosts.length})：',
+                          style: theme.textTheme.labelMedium),
                       const SizedBox(height: 6),
                       ...ctrl.discoveredHosts.map(
                         (host) => ListTile(
@@ -264,11 +250,19 @@ class _SettingsHostsScreenState extends State<SettingsHostsScreen> {
                           leading: const Icon(Icons.laptop_mac_rounded,
                               color: AppColors.mintTeal),
                           title: Text(host.name),
-                          subtitle: Text('${host.host}:${host.port}'),
+                          subtitle: Text(_formatHostSubtitle(host)),
                           trailing: FilledButton.tonal(
                             onPressed: () => _showConnectDialog(preset: host),
                             child: const Text('配对'),
                           ),
+                        ),
+                      ),
+                    ] else if (!ctrl.isScanningLan) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        '暂未在局域网发现其他电脑主机。请确保桌面端已运行并开启桥接服务，或点击「扫描局域网」重新探测。',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ],
@@ -310,93 +304,6 @@ class _SettingsHostsScreenState extends State<SettingsHostsScreen> {
                         );
                       }),
                     ],
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            CliSettingsCard(controller: ctrl),
-            const SizedBox(height: 12),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: Image.asset(
-                            'assets/branding/app_icon_1024.png',
-                            width: 48,
-                            height: 48,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '糖葫芦重力 (THL Antigravity)',
-                                style: theme.textTheme.titleMedium
-                                    ?.copyWith(fontWeight: FontWeight.bold),
-                              ),
-                              Text(
-                                '版本 $_appVersion · $_packageName',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (status != null) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        'CLI 状态：${status.cliInstalled ? "已安装 (${status.cliVersion})" : "未检测到"}',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      if (status.cliPath.isNotEmpty)
-                        Text(
-                          '路径：${status.cliPath}',
-                          style: const TextStyle(
-                              fontFamily: 'monospace', fontSize: 11.5),
-                        ),
-                    ],
-                    if (ctrl.isDesktopHostSupported && !ctrl.isUsingRemoteHost) ...[
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        onPressed: _showCustomCliPathDialog,
-                        icon: const Icon(Icons.terminal_rounded, size: 17),
-                        label: const Text('自定义 agy 可执行路径'),
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    SegmentedButton<ThemeMode>(
-                      segments: const [
-                        ButtonSegment(
-                          value: ThemeMode.dark,
-                          icon: Icon(Icons.dark_mode_outlined, size: 16),
-                          label: Text('深空暗色'),
-                        ),
-                        ButtonSegment(
-                          value: ThemeMode.light,
-                          icon: Icon(Icons.light_mode_outlined, size: 16),
-                          label: Text('极简浅色'),
-                        ),
-                        ButtonSegment(
-                          value: ThemeMode.system,
-                          icon: Icon(Icons.brightness_auto_outlined, size: 16),
-                          label: Text('跟随系统'),
-                        ),
-                      ],
-                      selected: {ctrl.themeMode},
-                      onSelectionChanged: (s) => ctrl.setThemeMode(s.first),
-                    ),
                   ],
                 ),
               ),

@@ -5,6 +5,7 @@ import '../theme/app_colors.dart';
 import 'accounts_screen.dart';
 import 'chat_screen.dart';
 import 'settings_hosts_screen.dart';
+import 'settings_screen.dart';
 import 'workspace_screen.dart';
 
 class HomeShell extends StatefulWidget {
@@ -68,6 +69,7 @@ class _HomeShellState extends State<HomeShell> {
             onResumeToChat: () => setState(() => _selectedIndex = 0),
           ),
           SettingsHostsScreen(controller: ctrl),
+          SettingsScreen(controller: ctrl),
         ];
 
         final isWide = MediaQuery.sizeOf(context).width >= 880;
@@ -123,7 +125,15 @@ class _HomeShellState extends State<HomeShell> {
                           Icons.settings_ethernet_rounded,
                           color: AppColors.coralRed,
                         ),
-                        label: Text('主机/设置'),
+                        label: Text('主机'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.settings_outlined),
+                        selectedIcon: Icon(
+                          Icons.settings_rounded,
+                          color: AppColors.coralRed,
+                        ),
+                        label: Text('设置'),
                       ),
                     ],
                   ),
@@ -175,6 +185,12 @@ class _HomeShellState extends State<HomeShell> {
                 selectedIcon: Icon(Icons.settings_ethernet_rounded,
                     color: AppColors.coralRed),
                 label: '主机',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.settings_outlined),
+                selectedIcon:
+                    Icon(Icons.settings_rounded, color: AppColors.coralRed),
+                label: '设置',
               ),
             ],
           ),

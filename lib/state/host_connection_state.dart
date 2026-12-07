@@ -19,6 +19,7 @@ class HostConnectionState extends ChangeNotifier {
 
   final DiscoveryService discovery = DiscoveryService();
   StreamSubscription<List<RemoteHostConfig>>? _discoverySub;
+  StreamSubscription<bool>? _scanningSub;
 
   DesktopCliEngine? localEngine;
   HostBridgeServer? bridgeServer;
@@ -26,6 +27,7 @@ class HostConnectionState extends ChangeNotifier {
 
   List<RemoteHostConfig> savedHosts = const [];
   List<RemoteHostConfig> discoveredHosts = const [];
+  bool isScanningLan = false;
   RemoteHostConfig? activeRemoteHost;
   HostStatus? hostStatus;
 
@@ -56,12 +58,16 @@ class HostConnectionState extends ChangeNotifier {
     );
   }
 
-  Future<void> startDiscovery() async {
-    _discoverySub = discovery.hostsStream.listen((list) {
+  Future<void> startDiscovery({bool includeSubnetScan = true}) async {
+    _discoverySub ??= discovery.hostsStream.listen((list) {
       discoveredHosts = list;
       notifyListeners();
     });
-    await discovery.startDiscovery();
+    _scanningSub ??= discovery.scanningStream.listen((scanning) {
+      isScanningLan = scanning;
+      notifyListeners();
+    });
+    await discovery.startDiscovery(includeSubnetScan: includeSubnetScan);
   }
 
   Future<void> initDesktopHost() async {
@@ -139,6 +145,7 @@ class HostConnectionState extends ChangeNotifier {
   @override
   void dispose() {
     _discoverySub?.cancel();
+    _scanningSub?.cancel();
     discovery.dispose();
     bridgeServer?.stop();
     super.dispose();

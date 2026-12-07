@@ -20,8 +20,8 @@
 ```mermaid
 flowchart LR
   subgraph Mobile["手机端 / 远程端 (iOS · Android · 跨机桌面)"]
-    UI["糖葫芦重力 UI<br/>(对话台 / 会员池 / 工作区 / 主机)"]
-    DISC["DiscoveryService<br/>(mDNS _thl-agy._tcp)"]
+    UI["糖葫芦重力 UI<br/>(对话台 / 会员池 / 工作区 / 主机 / 设置)"]
+    DISC["DiscoveryService<br/>(mDNS + UDP 广播 + HTTP 子网扫描)"]
     QR["QrScannerScreen<br/>(扫码 thlagy://pair)"]
     RC["RemoteBridgeClient<br/>(HTTP REST + WebSocket)"]
     UI --> RC
@@ -93,9 +93,11 @@ flowchart LR
 
 ### 3. 桌面端远程桥接（`HostBridgeServer`）与配对发现
 - **安全鉴权**：桌面端首次启动生成 28 位高熵随机 `Bearer Token`（持久化于配置，可随时一键轮换重置）。
-- **自动发现与扫码配对**：
-  - 集成 `nsd` 注册与监听 `_thl-agy._tcp` mDNS 服务，同局域网打开手机端即可自动发现电脑；
-  - 桌面端自动筛选本机非回环 IPv4（优先 `192.168.*` / `10.*` / `172.*`），生成配对 URI：
+- **三模局域网自动发现与扫码配对**：
+  - **mDNS / Bonjour**（`_thl-agy._tcp`）：原生零配置服务广播与发现；
+  - **UDP 广播信标**（`18921` 端口，`LanUdpResponder` / `LanUdpScanner`）：桌面端周期性主动广播上线信标并即时响应移动端全网/子网广播探测包，跨越部分 mDNS 限制；
+  - **并发 HTTP 子网快扫**（`LanSubnetScanner`）：针对本机私网 `/24` 网段与本地/模拟器地址并发探测 `/health` 端点，兜底应对 AP 隔离、多网卡或系统 Bonjour 权限受限环境（全程不暴露配对 `Token`）。
+  - **扫码与链接配对**：桌面端自动筛选本机非回环 IPv4（优先 `192.168.*` / `10.*` / `172.*`），生成配对 URI：
     `thlagy://pair?host=<ip>&port=18920&token=<token>&name=<hostname>`
     并通过 `qr_flutter` 渲染二维码，手机端使用 `mobile_scanner` 扫码一秒配对。
 - **通信接口清单**：
@@ -141,8 +143,11 @@ lib/
 │   ├── desktop_workspace_service.dart        # 工作区目录浏览、预览与历史会话管理
 │   ├── desktop_cli_engine.dart               # 桌面端 CLI 调度门面与 stream-json 执行器
 │   ├── host_bridge_server.dart               # 桌面端内嵌 HTTP + WS + mDNS 桥接服务端
+│   ├── lan_udp_responder.dart                # 桌面端 UDP 广播信标应答与心跳广播
+│   ├── lan_udp_scanner.dart                  # 客户端 UDP 广播探测扫描器
+│   ├── lan_subnet_scanner.dart               # 客户端并发 HTTP /health 子网快扫器
 │   ├── remote_bridge_client.dart             # 移动端/跨机端远程客户端实现
-│   └── discovery_service.dart                # 局域网 mDNS (_thl-agy._tcp) 自动发现
+│   └── discovery_service.dart                # 三模局域网服务发现协调器 (mDNS + UDP + HTTP)
 ├── state/                                    # 拆分后的响应式状态层
 │   ├── app_controller.dart                   # 顶层状态协调器
 │   ├── host_connection_state.dart            # 主机连接与发现状态
@@ -155,13 +160,14 @@ lib/
 │   ├── account_card.dart / account_quick_switcher_sheet.dart / quota_progress_bar.dart
 │   ├── chat_composer.dart / chat_message_bubble.dart / step_timeline_card.dart
 │   ├── markdown_message_view.dart / code_block_builder.dart
-│   └── host_bridge_card.dart / cli_settings_card.dart
+│   └── host_bridge_card.dart / cli_settings_card.dart / contact_links_card.dart
 └── screens/                                  # 主功能页面
-    ├── home_shell.dart                       # 自适应侧边栏 / 底部导航壳层
+    ├── home_shell.dart                       # 自适应 5 Tab 侧边栏 / 底部导航壳层
     ├── chat_screen.dart                      # 对话控制台
     ├── accounts_screen.dart                  # Gemini Pro 多会员切换中心
     ├── workspace_screen.dart                 # 工作区文件、历史会话与工具守护页
-    ├── settings_hosts_screen.dart            # 主机连接、二维码配对与 CLI 设置
+    ├── settings_hosts_screen.dart            # 主机连接、三模局域网发现与二维码配对页
+    ├── settings_screen.dart                  # 独立设置页（主题、CLI 设置、官方联系方式与版本信息）
     └── qr_scanner_screen.dart                # 移动端相机扫码配对页
 ```
 

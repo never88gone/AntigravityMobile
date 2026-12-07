@@ -9,6 +9,8 @@ class RemoteHostConfig {
     required this.token,
     this.useTls = false,
     this.isDiscovered = false,
+    this.discoverySource = '',
+    this.platform = '',
     this.lastConnectedAt,
   });
 
@@ -19,6 +21,8 @@ class RemoteHostConfig {
   final String token;
   final bool useTls;
   final bool isDiscovered;
+  final String discoverySource;
+  final String platform;
   final DateTime? lastConnectedAt;
 
   String get httpBaseUrl => '${useTls ? 'https' : 'http'}://$host:$port';
@@ -84,6 +88,8 @@ class RemoteHostConfig {
     String? token,
     bool? useTls,
     bool? isDiscovered,
+    String? discoverySource,
+    String? platform,
     DateTime? lastConnectedAt,
   }) {
     return RemoteHostConfig(
@@ -94,6 +100,8 @@ class RemoteHostConfig {
       token: token ?? this.token,
       useTls: useTls ?? this.useTls,
       isDiscovered: isDiscovered ?? this.isDiscovered,
+      discoverySource: discoverySource ?? this.discoverySource,
+      platform: platform ?? this.platform,
       lastConnectedAt: lastConnectedAt ?? this.lastConnectedAt,
     );
   }
