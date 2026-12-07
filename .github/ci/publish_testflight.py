@@ -41,6 +41,13 @@ def make_jwt(key_id: str, issuer_id: str, private_key: str) -> str:
     )
 
 
+class ApiHttpError(RuntimeError):
+    def __init__(self, code: int, method: str, url: str, body: str) -> None:
+        super().__init__(f"HTTP {code} {method} {url}: {body}")
+        self.code = code
+        self.body = body
+
+
 def api_request(path: str, token: str, method: str = "GET", body: dict | None = None) -> dict:
     ctx = ssl.create_default_context(cafile=certifi.where())
     url = path if path.startswith("https://") else BASE + path
@@ -58,15 +65,15 @@ def api_request(path: str, token: str, method: str = "GET", body: dict | None = 
     except urllib.error.HTTPError as err:
         err_body = err.read().decode("utf-8", errors="replace")
         print(f"HTTP {err.code} {method} {url}: {err_body}", flush=True)
-        raise
+        raise ApiHttpError(err.code, method, url, err_body) from err
 
 
 def request_retry(path: str, key_id: str, issuer_id: str, priv: str, method: str = "GET", body: dict | None = None) -> dict:
     for attempt in range(4):
         try:
             return api_request(path, make_jwt(key_id, issuer_id, priv), method=method, body=body)
-        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ConnectionError) as err:
-            transient = not isinstance(err, urllib.error.HTTPError) or err.code in (429, 500, 502, 503, 504)
+        except (ApiHttpError, urllib.error.URLError, TimeoutError, ConnectionError) as err:
+            transient = not isinstance(err, ApiHttpError) or err.code in (429, 500, 502, 503, 504)
             if method != "GET" or not transient or attempt == 3:
                 raise
             time.sleep(2 ** (attempt + 1))
@@ -264,17 +271,25 @@ def main() -> None:
         )
 
     beta_detail = req(f"/builds/{build_id}/buildBetaDetail")["data"]
+    review_note = None
     if beta_detail["attributes"].get("externalBuildState") == "READY_FOR_BETA_SUBMISSION":
-        req(
-            "/betaAppReviewSubmissions",
-            method="POST",
-            body={
-                "data": {
-                    "type": "betaAppReviewSubmissions",
-                    "relationships": {"build": {"data": {"type": "builds", "id": build_id}}},
-                }
-            },
-        )
+        try:
+            req(
+                "/betaAppReviewSubmissions",
+                method="POST",
+                body={
+                    "data": {
+                        "type": "betaAppReviewSubmissions",
+                        "relationships": {"build": {"data": {"type": "builds", "id": build_id}}},
+                    }
+                },
+            )
+        except ApiHttpError as err:
+            if err.code == 422 and "ANOTHER_BUILD_IN_REVIEW" in err.body:
+                review_note = "同版本线已有构建正在 Apple Beta 审核中，已先将该构建绑定至公开测试组，待当前审核完成后会自动或可再次提交生效。"
+                print(f"::warning::{review_note}", flush=True)
+            else:
+                raise
 
     final_state = req(f"/builds/{build_id}/buildBetaDetail")["data"]["attributes"].get("externalBuildState")
     result = {
@@ -286,6 +301,8 @@ def main() -> None:
         "publicLink": group["attributes"].get("publicLink"),
         "externalBuildState": final_state,
     }
+    if review_note:
+        result["note"] = review_note
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, ensure_ascii=False), flush=True)
