@@ -5,6 +5,7 @@ import '../theme/app_colors.dart';
 import '../widgets/account_quick_switcher_sheet.dart';
 import '../widgets/chat_composer.dart';
 import '../widgets/chat_message_bubble.dart';
+import '../widgets/conversation_history_sheet.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
@@ -42,6 +43,17 @@ class _ChatScreenState extends State<ChatScreen> {
   void dispose() {
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _openHistorySheet(AppController ctrl) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => ConversationHistorySheet(
+        controller: ctrl,
+        onSelected: _scrollToBottom,
+      ),
+    );
   }
 
   void _scrollToBottom() {
@@ -92,18 +104,21 @@ class _ChatScreenState extends State<ChatScreen> {
             Expanded(
               child: ctrl.client == null
                   ? _buildDisconnectedState(theme)
-                  : (ctrl.messages.isEmpty
-                      ? _buildEmptyState(theme)
-                      : ListView.builder(
-                          controller: _scrollController,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
-                          ),
-                          itemCount: ctrl.messages.length,
-                          itemBuilder: (context, index) =>
-                              ChatMessageBubble(message: ctrl.messages[index]),
-                        )),
+                  : (ctrl.isLoadingHistory
+                      ? const Center(child: CircularProgressIndicator())
+                      : (ctrl.messages.isEmpty
+                          ? _buildEmptyState(theme)
+                          : ListView.builder(
+                              controller: _scrollController,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              itemCount: ctrl.messages.length,
+                              itemBuilder: (context, index) =>
+                                  ChatMessageBubble(
+                                      message: ctrl.messages[index]),
+                            ))),
             ),
             ChatComposer(
               controller: ctrl,
@@ -255,6 +270,11 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             const SizedBox(width: 4),
             IconButton(
+              tooltip: '历史 AI 对话',
+              onPressed: ctrl.isSending ? null : () => _openHistorySheet(ctrl),
+              icon: const Icon(Icons.history_rounded, size: 20),
+            ),
+            IconButton(
               tooltip: '开启新会话',
               onPressed: ctrl.isSending ? null : ctrl.startNewConversation,
               icon: const Icon(Icons.add_comment_outlined, size: 20),
@@ -350,6 +370,16 @@ class _ChatScreenState extends State<ChatScreen> {
                     },
                   );
                 }).toList(),
+              ),
+              const SizedBox(height: 18),
+              OutlinedButton.icon(
+                onPressed: () => _openHistorySheet(widget.controller),
+                icon: const Icon(Icons.history_rounded, size: 18),
+                label: Text(
+                  widget.controller.conversations.isNotEmpty
+                      ? '查看历史 AI 对话 (${widget.controller.conversations.length})'
+                      : '查看历史 AI 对话',
+                ),
               ),
             ],
           ),

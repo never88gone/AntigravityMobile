@@ -323,14 +323,23 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         separatorBuilder: (_, _) => const SizedBox(height: 8),
         itemBuilder: (context, idx) {
           final item = list[idx];
+          final sub = item.workspace.isNotEmpty
+              ? '${item.workspace} · ${item.id}'
+              : item.id;
           return Card(
             child: ListTile(
               leading: const Icon(Icons.forum_outlined, color: AppColors.coralRed),
               title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text(
-                item.id,
+                sub,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
               ),
+              onTap: () {
+                ctrl.resumeConversation(item);
+                widget.onResumeToChat();
+              },
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -344,7 +353,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       ctrl.resumeConversation(item);
                       widget.onResumeToChat();
                     },
-                    child: const Text('续聊'),
+                    child: const Text('查看/续聊'),
                   ),
                 ],
               ),

@@ -82,6 +82,7 @@ class AppController extends ChangeNotifier {
   bool get sandbox => _chatSession.sandbox;
   List<ChatMessage> get messages => List.unmodifiable(_chatSession.messages);
   bool get isSending => _chatSession.isSending;
+  bool get isLoadingHistory => _chatSession.isLoadingHistory;
 
   List<CliModelInfo> _models = const [];
   List<CliModelInfo> get models => _models;
@@ -384,8 +385,8 @@ class AppController extends ChangeNotifier {
 
   void startNewConversation() => _chatSession.startNewConversation();
 
-  void resumeConversation(ConversationSummary summary) =>
-      _chatSession.resumeConversation(summary);
+  Future<void> resumeConversation(ConversationSummary summary) =>
+      _chatSession.resumeConversation(client, summary);
 
   Future<void> deleteConversation(String id) async {
     if (client == null) return;

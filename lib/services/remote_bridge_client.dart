@@ -6,6 +6,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../models/account_profile.dart';
 import '../models/agent_stream_event.dart';
+import '../models/chat_message.dart';
 import '../models/cli_model_info.dart';
 import '../models/cli_settings_model.dart';
 import '../models/conversation_summary.dart';
@@ -235,6 +236,17 @@ class RemoteBridgeClient implements AntigravityClient {
     return list
         .whereType<Map<String, dynamic>>()
         .map(ConversationSummary.fromJson)
+        .toList();
+  }
+
+  @override
+  Future<List<ChatMessage>> getConversationMessages(String conversationId) async {
+    final encoded = Uri.encodeQueryComponent(conversationId);
+    final data = await _get('/api/v1/conversations/messages?id=$encoded');
+    final list = data['messages'] as List<dynamic>? ?? const [];
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(ChatMessage.fromJson)
         .toList();
   }
 

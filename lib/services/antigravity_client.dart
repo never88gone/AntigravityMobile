@@ -1,5 +1,6 @@
 import '../models/account_profile.dart';
 import '../models/agent_stream_event.dart';
+import '../models/chat_message.dart';
 import '../models/cli_model_info.dart';
 import '../models/cli_settings_model.dart';
 import '../models/conversation_summary.dart';
@@ -45,6 +46,7 @@ abstract class AntigravityClient {
 
   Future<void> cancelRun(String runId);
   Future<List<ConversationSummary>> listConversations();
+  Future<List<ChatMessage>> getConversationMessages(String conversationId);
   Future<void> deleteConversation(String conversationId);
 
   Future<List<String>> listRecentWorkspaces();

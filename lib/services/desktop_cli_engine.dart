@@ -4,6 +4,7 @@ import 'dart:io';
 
 import '../models/account_profile.dart';
 import '../models/agent_stream_event.dart';
+import '../models/chat_message.dart';
 import '../models/chat_step.dart';
 import '../models/cli_candidate.dart';
 import '../models/cli_model_info.dart';
@@ -213,6 +214,14 @@ class DesktopCliEngine implements AntigravityClient {
 
     final controller = StreamController<AgentStreamEvent>();
     final stderrLines = <String>[];
+    var resolvedConvId = conversationId ?? '';
+    final stepsMap = <int, ChatStep>{};
+    final textBuf = StringBuffer();
+    String? finalResp;
+    String? finalStatus;
+    String? finalError;
+    double? finalDuration;
+    TokenUsage? finalUsage;
 
     proc.stderr
         .transform(utf8.decoder)
@@ -232,34 +241,50 @@ class DesktopCliEngine implements AntigravityClient {
           final json = jsonDecode(trimmed) as Map<String, dynamic>;
           final evName = json['event']?.toString() ?? '';
           if (evName == 'init') {
+            final cid = json['conversation_id']?.toString();
+            if (cid != null && cid.isNotEmpty) resolvedConvId = cid;
             controller.add(AgentStreamEvent(
               type: 'init',
               runId: runId,
-              conversationId: json['conversation_id']?.toString(),
+              conversationId: cid,
               rawInit: json['init'] as Map<String, dynamic>?,
             ));
           } else if (evName == 'step_update') {
             final payload =
                 json['step_update'] as Map<String, dynamic>? ?? const {};
+            final cid = payload['conversation_id']?.toString();
+            if (cid != null && cid.isNotEmpty) resolvedConvId = cid;
+            final step = ChatStep.fromStreamPayload(payload);
+            if (step.isResponse && step.textDelta.isNotEmpty) {
+              textBuf.write(step.textDelta);
+            }
+            stepsMap[step.stepIndex] = step;
             controller.add(AgentStreamEvent(
               type: 'step_update',
               runId: runId,
-              conversationId: payload['conversation_id']?.toString(),
-              step: ChatStep.fromStreamPayload(payload),
+              conversationId: cid,
+              step: step,
             ));
           } else if (evName == 'result') {
             final resObj = json['result'] as Map<String, dynamic>? ?? const {};
+            final cid = resObj['conversation_id']?.toString();
+            if (cid != null && cid.isNotEmpty) resolvedConvId = cid;
+            finalResp = resObj['response']?.toString();
+            finalStatus = resObj['status']?.toString();
+            finalError = resObj['error']?.toString();
+            finalDuration = (resObj['duration_seconds'] as num?)?.toDouble();
+            finalUsage = resObj['usage'] is Map<String, dynamic>
+                ? TokenUsage.fromJson(resObj['usage'] as Map<String, dynamic>)
+                : null;
             controller.add(AgentStreamEvent(
               type: 'result',
               runId: runId,
-              conversationId: resObj['conversation_id']?.toString(),
-              finalResponse: resObj['response']?.toString(),
-              status: resObj['status']?.toString(),
-              error: resObj['error']?.toString(),
-              durationSeconds: (resObj['duration_seconds'] as num?)?.toDouble(),
-              usage: resObj['usage'] is Map<String, dynamic>
-                  ? TokenUsage.fromJson(resObj['usage'] as Map<String, dynamic>)
-                  : null,
+              conversationId: cid,
+              finalResponse: finalResp,
+              status: finalStatus,
+              error: finalError,
+              durationSeconds: finalDuration,
+              usage: finalUsage,
             ));
           }
         } catch (e) {
@@ -271,6 +296,7 @@ class DesktopCliEngine implements AntigravityClient {
         }
       },
       onError: (Object err) {
+        finalError = err.toString();
         controller.add(AgentStreamEvent(
           type: 'error',
           runId: runId,
@@ -281,11 +307,43 @@ class DesktopCliEngine implements AntigravityClient {
         final exitCode = await proc.exitCode;
         _activeRuns.remove(runId);
         if (exitCode != 0 && stderrLines.isNotEmpty) {
+          finalError = stderrLines.join('\n');
           controller.add(AgentStreamEvent(
             type: 'error',
             runId: runId,
-            error: stderrLines.join('\n'),
+            error: finalError,
           ));
+        }
+        final answerText = (finalResp != null && finalResp!.isNotEmpty)
+            ? finalResp!
+            : textBuf.toString();
+        if (resolvedConvId.isNotEmpty &&
+            (answerText.isNotEmpty || (finalError?.isNotEmpty ?? false))) {
+          final now = DateTime.now().toUtc();
+          final orderedSteps = stepsMap.values.toList()
+            ..sort((a, b) => a.stepIndex.compareTo(b.stepIndex));
+          await _workspaceService.recordExchange(
+            conversationId: resolvedConvId,
+            workspace: cwd,
+            userMessage: ChatMessage(
+              id: 'u_$runId',
+              role: 'user',
+              content: prompt,
+              timestamp: now,
+            ),
+            assistantMessage: ChatMessage(
+              id: 'a_$runId',
+              role: 'assistant',
+              content: answerText,
+              timestamp: now,
+              steps: orderedSteps,
+              status: finalStatus,
+              model: model,
+              usage: finalUsage,
+              durationSeconds: finalDuration,
+              errorText: finalError,
+            ),
+          );
         }
         await controller.close();
       },
@@ -309,6 +367,10 @@ class DesktopCliEngine implements AntigravityClient {
   @override
   Future<List<ConversationSummary>> listConversations() =>
       _workspaceService.listConversations();
+
+  @override
+  Future<List<ChatMessage>> getConversationMessages(String conversationId) =>
+      _workspaceService.getConversationMessages(conversationId);
 
   @override
   Future<void> deleteConversation(String conversationId) =>

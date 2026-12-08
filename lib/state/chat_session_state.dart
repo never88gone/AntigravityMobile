@@ -23,24 +23,67 @@ class ChatSessionState extends ChangeNotifier {
 
   final List<ChatMessage> messages = [];
   bool isSending = false;
+  bool isLoadingHistory = false;
   String activeRunId = '';
 
   void startNewConversation() {
     activeConversationId = null;
+    isLoadingHistory = false;
     messages.clear();
     notifyListeners();
   }
 
-  void resumeConversation(ConversationSummary summary) {
+  Future<void> resumeConversation(
+    AntigravityClient? client,
+    ConversationSummary summary,
+  ) async {
     activeConversationId = summary.id;
     messages.clear();
-    messages.add(ChatMessage(
-      id: 'resume_${summary.id}',
-      role: 'system',
-      content: '已挂载历史会话 `${summary.id}`\n接下来发送的消息将继续该会话上下文。',
-      timestamp: DateTime.now(),
-    ));
+    isLoadingHistory = client != null;
     notifyListeners();
+
+    if (client == null) {
+      messages.add(ChatMessage(
+        id: 'resume_${summary.id}',
+        role: 'system',
+        content: '已挂载历史会话 `${summary.id}`\n接下来发送的消息将继续该会话上下文。',
+        timestamp: DateTime.now(),
+      ));
+      notifyListeners();
+      return;
+    }
+
+    try {
+      final loaded = await client.getConversationMessages(summary.id);
+      if (activeConversationId != summary.id) return;
+      messages.clear();
+      if (loaded.isNotEmpty) {
+        messages.addAll(loaded);
+        messages.add(ChatMessage(
+          id: 'resume_tip_${summary.id}',
+          role: 'system',
+          content: '已恢复历史会话「${summary.title}」（共 ${loaded.length} 条记录），可直接继续发送消息。',
+          timestamp: DateTime.now(),
+        ));
+      } else {
+        messages.add(ChatMessage(
+          id: 'resume_${summary.id}',
+          role: 'system',
+          content: '已挂载历史会话「${summary.title}」(`${summary.id}`)\n该会话暂无本地文本正文记录，接下来发送的消息将继续原上下文。',
+          timestamp: DateTime.now(),
+        ));
+      }
+    } catch (e) {
+      messages.add(ChatMessage(
+        id: 'resume_err_${summary.id}',
+        role: 'system',
+        content: '已挂载会话 `${summary.id}`，加载历史内容时出错：$e',
+        timestamp: DateTime.now(),
+      ));
+    } finally {
+      isLoadingHistory = false;
+      notifyListeners();
+    }
   }
 
   Future<void> sendMessage({

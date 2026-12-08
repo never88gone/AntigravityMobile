@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:thl_antigravity/main.dart';
 import 'package:thl_antigravity/models/account_profile.dart';
 import 'package:thl_antigravity/models/agent_stream_event.dart';
+import 'package:thl_antigravity/models/chat_message.dart';
 import 'package:thl_antigravity/models/cli_model_info.dart';
 import 'package:thl_antigravity/models/cli_settings_model.dart';
 import 'package:thl_antigravity/models/conversation_summary.dart';
@@ -16,6 +17,7 @@ import 'package:thl_antigravity/models/remote_host_config.dart';
 import 'package:thl_antigravity/models/workspace_entry.dart';
 import 'package:thl_antigravity/services/antigravity_client.dart';
 import 'package:thl_antigravity/services/cli_environment_service.dart';
+import 'package:thl_antigravity/services/conversation_history_service.dart';
 import 'package:thl_antigravity/services/credential_vault.dart';
 import 'package:thl_antigravity/services/desktop_cli_engine.dart';
 import 'package:thl_antigravity/services/discovery_service.dart';
@@ -60,7 +62,32 @@ class _FakeAntigravityClient implements AntigravityClient {
   Future<List<AccountProfile>> listAccounts() async => const [];
 
   @override
-  Future<List<ConversationSummary>> listConversations() async => const [];
+  Future<List<ConversationSummary>> listConversations() async => const [
+        ConversationSummary(
+          id: 'conv_hist_123456',
+          title: '历史开发讨论',
+          workspace: '/tmp/demo',
+          preview: '已经帮你完成架构重构',
+        ),
+      ];
+
+  @override
+  Future<List<ChatMessage>> getConversationMessages(
+      String conversationId) async =>
+      [
+        ChatMessage(
+          id: 'u_hist_1',
+          role: 'user',
+          content: '帮我看看之前的项目方案',
+          timestamp: DateTime(2026, 12, 8, 9, 0),
+        ),
+        ChatMessage(
+          id: 'a_hist_1',
+          role: 'assistant',
+          content: '这是之前的方案梳理结果。',
+          timestamp: DateTime(2026, 12, 8, 9, 1),
+        ),
+      ];
 
   @override
   Future<List<CliModelInfo>> listModels() async => const [];
@@ -278,7 +305,39 @@ void main() {
     }
   });
 
-  testWidgets('糖葫芦重力主页面渲染完整且支持 Tab 切换、设置页与联系方式', (tester) async {
+  test('ConversationHistoryService 写入与还原本地历史对话记录', () async {
+    final tmpDir = await Directory.systemTemp.createTemp('thl_hist_test_');
+    try {
+      final svc = ConversationHistoryService(
+        envService: CliEnvironmentService(),
+        overrideHistoryDir: tmpDir,
+      );
+      await svc.appendExchange(
+        conversationId: 'conv_test_001',
+        workspace: '/tmp/proj',
+        userMessage: ChatMessage(
+          id: 'u1',
+          role: 'user',
+          content: '请帮我查一下目录结构',
+          timestamp: DateTime(2026, 12, 8, 10, 0),
+        ),
+        assistantMessage: ChatMessage(
+          id: 'a1',
+          role: 'assistant',
+          content: '当前目录结构包含 lib/ 和 test/。',
+          timestamp: DateTime(2026, 12, 8, 10, 1),
+        ),
+      );
+      final msgs = await svc.loadConversationMessages('conv_test_001');
+      expect(msgs.length, 2);
+      expect(msgs[0].content, '请帮我查一下目录结构');
+      expect(msgs[1].content, '当前目录结构包含 lib/ 和 test/。');
+    } finally {
+      await tmpDir.delete(recursive: true);
+    }
+  });
+
+  testWidgets('糖葫芦重力主页面渲染完整且支持 Tab 切换、历史对话恢复与设置子页面', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final controller = AppController(initialClient: _FakeAntigravityClient());
     await controller.refreshAll();
@@ -287,6 +346,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('糖葫芦重力 · Antigravity 控制台'), findsOneWidget);
+    expect(find.text('查看历史 AI 对话 (1)'), findsOneWidget);
+    await tester.tap(find.text('查看历史 AI 对话 (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('历史开发讨论'), findsOneWidget);
+
+    await tester.tap(find.text('历史开发讨论'));
+    await tester.pumpAndSettle();
+    expect(find.text('帮我看看之前的项目方案'), findsOneWidget);
+    expect(find.text('这是之前的方案梳理结果。'), findsOneWidget);
+
     expect(find.text('会员池'), findsOneWidget);
     await tester.tap(find.text('会员池'));
     await tester.pumpAndSettle();

@@ -4,19 +4,26 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/chat_message.dart';
 import '../models/conversation_summary.dart';
 import '../models/workspace_entry.dart';
 import 'cli_environment_service.dart';
+import 'conversation_history_service.dart';
 
 /// 负责桌面端工作区管理、本地文件浏览预览以及 CLI 历史会话列表与清理。
 class DesktopWorkspaceService {
-  DesktopWorkspaceService({required CliEnvironmentService envService})
-      : _envService = envService;
+  DesktopWorkspaceService({
+    required CliEnvironmentService envService,
+    ConversationHistoryService? historyService,
+  })  : _envService = envService,
+        _historyService =
+            historyService ?? ConversationHistoryService(envService: envService);
 
   static const _prefWorkspaceKey = 'thl_active_workspace';
   static const _prefRecentWorkspacesKey = 'thl_recent_workspaces';
 
   final CliEnvironmentService _envService;
+  final ConversationHistoryService _historyService;
   String _activeWorkspace = '';
   List<String> _recentWorkspaces = const [];
 
@@ -33,45 +40,36 @@ class DesktopWorkspaceService {
     }
   }
 
-  Future<List<ConversationSummary>> listConversations() async {
-    final cliPath = await _envService.requireCliPath();
-    final res = await Process.run(
-      cliPath,
-      ['conversations', 'list', '--limit', '50', '--sort', 'age'],
-      environment: await _envService.buildCliEnv(),
-    );
-    final lines = res.stdout
-        .toString()
-        .split(RegExp(r'\r?\n'))
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty && !e.startsWith('No saved'))
-        .toList();
+  Future<List<ConversationSummary>> listConversations() =>
+      _historyService.listAllConversations();
 
-    final list = <ConversationSummary>[];
-    for (final line in lines) {
-      final uuidMatch = RegExp(
-        r'([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})',
-      ).firstMatch(line);
-      if (uuidMatch != null) {
-        final id = uuidMatch.group(1)!;
-        final remainder = line.replaceFirst(id, '').trim();
-        list.add(ConversationSummary(
-          id: id,
-          title: remainder.isNotEmpty ? remainder : '会话 ${id.substring(0, 8)}',
-          preview: line,
-        ));
-      }
-    }
-    return list;
-  }
+  Future<List<ChatMessage>> getConversationMessages(String conversationId) =>
+      _historyService.loadConversationMessages(conversationId);
+
+  Future<void> recordExchange({
+    required String conversationId,
+    required ChatMessage userMessage,
+    required ChatMessage assistantMessage,
+    String workspace = '',
+  }) =>
+      _historyService.appendExchange(
+        conversationId: conversationId,
+        userMessage: userMessage,
+        assistantMessage: assistantMessage,
+        workspace: workspace,
+      );
 
   Future<void> deleteConversation(String conversationId) async {
-    final cliPath = await _envService.requireCliPath();
-    await Process.run(
-      cliPath,
-      ['conversations', 'clean', conversationId],
-      environment: await _envService.buildCliEnv(),
-    );
+    await _historyService.deleteLocalSnapshot(conversationId);
+    final cliPath = await _envService.resolveCliPath();
+    if (cliPath.isEmpty) return;
+    try {
+      await Process.run(
+        cliPath,
+        ['conversations', 'clean', conversationId],
+        environment: await _envService.buildCliEnv(),
+      );
+    } catch (_) {}
   }
 
   Future<List<String>> listRecentWorkspaces() async {

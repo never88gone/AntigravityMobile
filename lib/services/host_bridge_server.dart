@@ -264,6 +264,19 @@ class HostBridgeServer {
         await _writeJson(req.response, {
           'conversations': list.map((e) => e.toJson()).toList(),
         });
+      } else if (method == 'GET' && path == '/api/v1/conversations/messages') {
+        final id = req.uri.queryParameters['id'] ?? '';
+        final msgs = await _engine.getConversationMessages(id);
+        await _writeJson(req.response, {
+          'messages': msgs.map((e) => e.toJson()).toList(),
+        });
+      } else if (method == 'POST' && path == '/api/v1/conversations/messages') {
+        final body = await _readJsonBody(req);
+        final msgs = await _engine.getConversationMessages(
+            body['conversation_id']?.toString() ?? '');
+        await _writeJson(req.response, {
+          'messages': msgs.map((e) => e.toJson()).toList(),
+        });
       } else if (method == 'POST' && path == '/api/v1/conversations/delete') {
         final body = await _readJsonBody(req);
         await _engine
