@@ -65,6 +65,17 @@ class DesktopWorkspaceService {
         userPrompt: userPrompt,
       );
 
+  Future<void> recordStarted({
+    required String conversationId,
+    required ChatMessage userMessage,
+    String workspace = '',
+  }) =>
+      _historyService.recordStarted(
+        conversationId: conversationId,
+        userMessage: userMessage,
+        workspace: workspace,
+      );
+
   Future<void> recordExchange({
     required String conversationId,
     required ChatMessage userMessage,

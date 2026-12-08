@@ -1,6 +1,7 @@
 import 'dart:io';
-import 'dart:ui' show Size;
+import 'dart:ui' show Offset, Size;
 
+import 'package:flutter/widgets.dart' show ListView;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:thl_antigravity/main.dart';
@@ -27,6 +28,10 @@ import 'package:thl_antigravity/services/host_bridge_server.dart';
 import 'package:thl_antigravity/state/app_controller.dart';
 
 class _FakeAntigravityClient implements AntigravityClient {
+  _FakeAntigravityClient({this.longHistoryCount = 0});
+
+  final int longHistoryCount;
+
   @override
   bool get isRemote => false;
 
@@ -64,32 +69,52 @@ class _FakeAntigravityClient implements AntigravityClient {
   Future<List<AccountProfile>> listAccounts() async => const [];
 
   @override
-  Future<List<ConversationSummary>> listConversations() async => const [
-        ConversationSummary(
+  Future<List<ConversationSummary>> listConversations() async => [
+        const ConversationSummary(
           id: 'conv_hist_123456',
           title: '历史开发讨论',
           workspace: '/tmp/demo',
           preview: '已经帮你完成架构重构',
+          source: 'cli',
         ),
+        if (longHistoryCount > 0)
+          const ConversationSummary(
+            id: 'conv_long_hist',
+            title: '超长历史对话测试',
+            workspace: '/tmp/demo',
+            preview: '最新一条回复消息',
+          ),
       ];
 
   @override
   Future<List<ChatMessage>> getConversationMessages(
-      String conversationId) async =>
-      [
-        ChatMessage(
-          id: 'u_hist_1',
-          role: 'user',
-          content: '帮我看看之前的项目方案',
-          timestamp: DateTime(2026, 12, 8, 9, 0),
+      String conversationId) async {
+    if (conversationId == 'conv_long_hist' && longHistoryCount > 0) {
+      return List.generate(
+        longHistoryCount,
+        (i) => ChatMessage(
+          id: 'long_msg_$i',
+          role: i.isEven ? 'user' : 'assistant',
+          content: '长对话测试记录第 ${i + 1} 条内容，用于验证默认滚动到最底部显示最新消息。',
+          timestamp: DateTime(2026, 12, 8, 9, 0).add(Duration(minutes: i)),
         ),
-        ChatMessage(
-          id: 'a_hist_1',
-          role: 'assistant',
-          content: '这是之前的方案梳理结果。',
-          timestamp: DateTime(2026, 12, 8, 9, 1),
-        ),
-      ];
+      );
+    }
+    return [
+      ChatMessage(
+        id: 'u_hist_1',
+        role: 'user',
+        content: '帮我看看之前的项目方案',
+        timestamp: DateTime(2026, 12, 8, 9, 0),
+      ),
+      ChatMessage(
+        id: 'a_hist_1',
+        role: 'assistant',
+        content: '这是之前的方案梳理结果。',
+        timestamp: DateTime(2026, 12, 8, 9, 1),
+      ),
+    ];
+  }
 
   @override
   Future<List<CliModelInfo>> listModels() async => const [];
@@ -346,6 +371,10 @@ void main() {
       );
       expect(handoff.prompt.contains('请帮我查一下目录结构'), isTrue);
       expect(handoff.prompt.contains('获取当前修改的进度'), isTrue);
+      expect(
+        ConversationContextBuilder.unwrapHandoffUserPrompt(handoff.prompt),
+        '获取当前修改的进度',
+      );
     } finally {
       await tmpDir.delete(recursive: true);
     }
@@ -421,6 +450,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('对话 (1)'), findsOneWidget);
+    expect(find.text('CLI 1'), findsOneWidget);
+    expect(find.text('IDE 0'), findsOneWidget);
+    expect(find.text('CLI'), findsWidgets);
     expect(find.text('文件树'), findsOneWidget);
     expect(find.text('Antigravity 运行与桌面联动'), findsOneWidget);
     expect(find.text('Remote Control 守护进程'), findsOneWidget);
@@ -434,5 +466,47 @@ void main() {
     await tester.tap(find.text('提示词 (0)'));
     await tester.pumpAndSettle();
     expect(find.textContaining('自动抽取所有用户提示词'), findsOneWidget);
+  });
+
+  testWidgets('打开长历史对话时默认滚动到最底部展示最新记录，支持上翻后一键回到底部', (tester) async {
+    tester.view.physicalSize = const Size(1280, 760);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    SharedPreferences.setMockInitialValues({});
+    final controller = AppController(
+      initialClient: _FakeAntigravityClient(longHistoryCount: 40),
+    );
+    await controller.refreshAll();
+
+    await tester.pumpWidget(ThlAntigravityApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('超长历史对话测试').first);
+    await tester.pumpAndSettle();
+
+    // 最底部（第 40 条）与恢复提示应当直接可见，最顶部（第 1 条）应在视口外
+    expect(find.textContaining('长对话测试记录第 40 条内容'), findsOneWidget);
+    expect(find.textContaining('已恢复历史会话「超长历史对话测试」'), findsOneWidget);
+    expect(find.textContaining('长对话测试记录第 1 条内容'), findsNothing);
+    expect(find.text('最新对话'), findsNothing);
+
+    // 向上拖动查看更早的历史消息，应出现「最新对话」回到底部按钮
+    await tester.drag(
+      find.ancestor(
+        of: find.textContaining('长对话测试记录第 40 条内容'),
+        matching: find.byType(ListView),
+      ),
+      const Offset(0, 600),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('最新对话'), findsOneWidget);
+
+    // 点击「最新对话」平滑回到底部
+    await tester.tap(find.text('最新对话'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('长对话测试记录第 40 条内容'), findsOneWidget);
+    expect(find.text('最新对话'), findsNothing);
   });
 }

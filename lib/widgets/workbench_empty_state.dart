@@ -284,11 +284,42 @@ class WorkbenchEmptyState extends StatelessWidget {
                         size: 16,
                         color: AppColors.coralRed,
                       ),
-                      title: Text(
-                        conv.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13),
+                      title: Row(
+                        children: [
+                          Container(
+                            margin: const EdgeInsets.only(right: 6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: (conv.isCli
+                                      ? AppColors.coralRed
+                                      : AppColors.mintTeal)
+                                  .withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              conv.isCli ? 'CLI' : 'IDE',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                fontFamily: 'monospace',
+                                color: conv.isCli
+                                    ? AppColors.coralRed
+                                    : AppColors.mintTeal,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              conv.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        ],
                       ),
                       subtitle: Text(
                         conv.workspace.isEmpty ? conv.id : conv.workspace,

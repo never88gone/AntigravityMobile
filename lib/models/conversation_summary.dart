@@ -6,6 +6,8 @@ class ConversationSummary {
     this.updatedAt,
     this.sizeLabel = '',
     this.preview = '',
+    this.source = 'ide',
+    this.isRunning = false,
   });
 
   final String id;
@@ -14,8 +16,13 @@ class ConversationSummary {
   final DateTime? updatedAt;
   final String sizeLabel;
   final String preview;
+  final String source; // 'cli' 或 'ide'
+  final bool isRunning;
+
+  bool get isCli => source == 'cli';
 
   factory ConversationSummary.fromJson(Map<String, dynamic> json) {
+    final rawSource = json['source']?.toString().trim().toLowerCase() ?? '';
     return ConversationSummary(
       id: json['id']?.toString() ?? '',
       title: json['title']?.toString() ?? '未命名对话',
@@ -25,6 +32,8 @@ class ConversationSummary {
           : null,
       sizeLabel: json['size_label']?.toString() ?? '',
       preview: json['preview']?.toString() ?? '',
+      source: rawSource == 'cli' ? 'cli' : 'ide',
+      isRunning: json['is_running'] == true,
     );
   }
 
@@ -36,5 +45,7 @@ class ConversationSummary {
           'updated_at': updatedAt!.toUtc().toIso8601String(),
         'size_label': sizeLabel,
         'preview': preview,
+        'source': source,
+        if (isRunning) 'is_running': true,
       };
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../state/app_controller.dart';
+import '../theme/app_colors.dart';
 import '../widgets/chat_composer.dart';
 import '../widgets/chat_message_bubble.dart';
 import '../widgets/conversation_history_sheet.dart';
@@ -28,12 +29,68 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> {
-  final ScrollController _scrollController = ScrollController();
+  final ScrollController _scrollController = ScrollController(
+    keepScrollOffset: false,
+  );
+  bool _showScrollToBottom = false;
+  String? _lastConversationId;
+  bool _wasLoadingHistory = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastConversationId = widget.controller.activeConversationId;
+    _wasLoadingHistory = widget.controller.isLoadingHistory;
+    _scrollController.addListener(_onScrollChanged);
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      _lastConversationId = widget.controller.activeConversationId;
+      _wasLoadingHistory = widget.controller.isLoadingHistory;
+      widget.controller.addListener(_onControllerChanged);
+    }
+  }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    _scrollController.removeListener(_onScrollChanged);
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onScrollChanged() {
+    if (!_scrollController.hasClients) return;
+    final shouldShow = _scrollController.offset > 180;
+    if (shouldShow != _showScrollToBottom && mounted) {
+      setState(() => _showScrollToBottom = shouldShow);
+    }
+  }
+
+  void _onControllerChanged() {
+    final ctrl = widget.controller;
+    final finishedLoading = _wasLoadingHistory && !ctrl.isLoadingHistory;
+    final switchedConversation =
+        !ctrl.isSending && ctrl.activeConversationId != _lastConversationId;
+
+    _wasLoadingHistory = ctrl.isLoadingHistory;
+    _lastConversationId = ctrl.activeConversationId;
+
+    if (ctrl.messages.isEmpty) {
+      if (_showScrollToBottom && mounted) {
+        setState(() => _showScrollToBottom = false);
+      }
+      return;
+    }
+
+    if (finishedLoading || switchedConversation) {
+      _scrollToBottom(animated: false);
+    }
   }
 
   void _openHistorySheet(AppController ctrl) {
@@ -70,14 +127,26 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  void _scrollToBottom() {
+  void _scrollToBottom({bool animated = true}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
+      if (!mounted || !_scrollController.hasClients) return;
+      if (_scrollController.offset <= 0) {
+        if (_showScrollToBottom) {
+          setState(() => _showScrollToBottom = false);
+        }
+        return;
+      }
+      if (animated) {
         _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
+          0,
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOut,
         );
+      } else {
+        _scrollController.jumpTo(0);
+        if (_showScrollToBottom && mounted) {
+          setState(() => _showScrollToBottom = false);
+        }
       }
     });
   }
@@ -128,21 +197,84 @@ class _ChatScreenState extends State<ChatScreen> {
                               },
                               onOpenHistory: () => _openHistorySheet(ctrl),
                             )
-                          : ListView.builder(
-                              controller: _scrollController,
-                              padding: EdgeInsets.symmetric(
-                                horizontal: isWide ? 22 : 12,
-                                vertical: 14,
-                              ),
-                              itemCount: ctrl.messages.length,
-                              itemBuilder: (context, index) => Center(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(maxWidth: 860),
-                                  child: ChatMessageBubble(
-                                    message: ctrl.messages[index],
+                          : Stack(
+                              children: [
+                                ListView.builder(
+                                  controller: _scrollController,
+                                  // 反向挂载保证打开任意长短历史对话时默认停在最底部最新记录处
+                                  reverse: true,
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: isWide ? 22 : 12,
+                                    vertical: 14,
                                   ),
+                                  itemCount: ctrl.messages.length,
+                                  itemBuilder: (context, index) {
+                                    final message = ctrl.messages[
+                                        ctrl.messages.length - 1 - index];
+                                    return Center(
+                                      child: ConstrainedBox(
+                                        constraints:
+                                            const BoxConstraints(maxWidth: 860),
+                                        child: ChatMessageBubble(
+                                          key: ValueKey(message.id),
+                                          message: message,
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
-                              ),
+                                if (_showScrollToBottom)
+                                  Positioned(
+                                    right: isWide ? 24 : 14,
+                                    bottom: 14,
+                                    child: Tooltip(
+                                      message: '回到底部最新记录',
+                                      child: Material(
+                                        elevation: 3,
+                                        borderRadius: BorderRadius.circular(20),
+                                        color: theme.colorScheme.surface,
+                                        child: InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(20),
+                                          onTap: _scrollToBottom,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 7,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                              border: Border.all(
+                                                color: theme.dividerColor
+                                                    .withValues(alpha: 0.35),
+                                              ),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                const Icon(
+                                                  Icons.arrow_downward_rounded,
+                                                  size: 16,
+                                                  color: AppColors.coralRed,
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  '最新对话',
+                                                  style: theme
+                                                      .textTheme.labelMedium
+                                                      ?.copyWith(
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ))),
             ),
             ChatComposer(

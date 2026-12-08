@@ -144,7 +144,8 @@ lib/
 │   ├── desktop_account_service.dart          # 多账号登录、切号、批量配额检测与优选
 │   ├── desktop_workspace_service.dart        # 工作区目录浏览、历史会话聚合与消息记录提取
 │   ├── conversation_context_builder.dart     # IDE/跨源历史会话前置上下文与提示词接力构建器
-│   ├── conversation_history_service.dart     # 本地对话持久化归档与快速还原服务
+│   ├── conversation_history_service.dart     # 多源历史对话索引、CLI/IDE 来源标记与本地快照读写
+│   ├── conversation_transcript_reader.dart   # transcript.jsonl 与 SQLite FTS 历史消息解析器
 │   ├── desktop_launcher_service.dart         # 桌面端 Antigravity IDE、终端及文件管理器联动服务
 │   ├── desktop_cli_engine.dart               # 桌面端 CLI 调度门面与 stream-json 执行器
 │   ├── host_bridge_server.dart               # 桌面端内嵌 HTTP + WS + mDNS 桥接服务端

@@ -142,7 +142,11 @@ class ChatSessionState extends ChangeNotifier {
       (event) {
         activeRunId = event.runId;
         if (event.conversationId != null && event.conversationId!.isNotEmpty) {
+          final isNew = activeConversationId != event.conversationId;
           activeConversationId = event.conversationId;
+          if (event.type == 'init' && isNew) {
+            Future<void>.delayed(const Duration(milliseconds: 350), onComplete);
+          }
         }
         final idx = messages.indexWhere((m) => m.id == assistantId);
         if (idx < 0) return;

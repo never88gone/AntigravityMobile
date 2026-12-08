@@ -23,6 +23,7 @@ class WorkbenchLeftDock extends StatefulWidget {
 class _WorkbenchLeftDockState extends State<WorkbenchLeftDock> {
   final TextEditingController _searchCtrl = TextEditingController();
   String _query = '';
+  String _sourceFilter = 'all'; // 'all', 'cli', 'ide'
 
   @override
   void dispose() {
@@ -122,7 +123,11 @@ class _WorkbenchLeftDockState extends State<WorkbenchLeftDock> {
 
   Widget _buildConversationsList(ThemeData theme, AppController ctrl) {
     final kw = _query.trim().toLowerCase();
+    final cliCount = ctrl.conversations.where((c) => c.isCli).length;
+    final ideCount = ctrl.conversations.length - cliCount;
     final filtered = ctrl.conversations.where((c) {
+      if (_sourceFilter == 'cli' && !c.isCli) return false;
+      if (_sourceFilter == 'ide' && c.isCli) return false;
       if (kw.isEmpty) return true;
       return c.title.toLowerCase().contains(kw) ||
           c.id.toLowerCase().contains(kw) ||
@@ -132,7 +137,7 @@ class _WorkbenchLeftDockState extends State<WorkbenchLeftDock> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
           child: TextField(
             controller: _searchCtrl,
             style: const TextStyle(fontSize: 12),
@@ -158,6 +163,18 @@ class _WorkbenchLeftDockState extends State<WorkbenchLeftDock> {
               ),
             ),
             onChanged: (v) => setState(() => _query = v),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
+          child: Row(
+            children: [
+              _filterPill(theme, 'all', '全部 ${ctrl.conversations.length}'),
+              const SizedBox(width: 5),
+              _filterPill(theme, 'cli', 'CLI $cliCount'),
+              const SizedBox(width: 5),
+              _filterPill(theme, 'ide', 'IDE $ideCount'),
+            ],
           ),
         ),
         Expanded(
@@ -238,8 +255,18 @@ class _WorkbenchLeftDockState extends State<WorkbenchLeftDock> {
                                 const SizedBox(height: 3),
                                 Row(
                                   children: [
+                                    _originBadge(item),
+                                    const SizedBox(width: 5),
+                                    if (item.isRunning) ...[
+                                      const Icon(
+                                        Icons.circle,
+                                        size: 6,
+                                        color: AppColors.mintTeal,
+                                      ),
+                                      const SizedBox(width: 4),
+                                    ],
                                     if (item.sizeLabel.isNotEmpty) ...[
-                                      _sourceBadge(theme, item.sizeLabel),
+                                      _metaBadge(theme, item.sizeLabel),
                                       const SizedBox(width: 5),
                                     ],
                                     Expanded(
@@ -272,7 +299,67 @@ class _WorkbenchLeftDockState extends State<WorkbenchLeftDock> {
     );
   }
 
-  Widget _sourceBadge(ThemeData theme, String label) {
+  Widget _filterPill(ThemeData theme, String key, String label) {
+    final active = _sourceFilter == key;
+    return Expanded(
+      child: InkWell(
+        onTap: () => setState(() => _sourceFilter = key),
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          height: 24,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active
+                ? AppColors.coralRed.withValues(alpha: 0.18)
+                : theme.colorScheme.surfaceContainerHighest
+                    .withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(
+              color: active
+                  ? AppColors.coralRed.withValues(alpha: 0.5)
+                  : theme.dividerColor.withValues(alpha: 0.35),
+            ),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              color: active
+                  ? AppColors.coralRed
+                  : theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _originBadge(ConversationSummary item) {
+    final isCli = item.isCli;
+    final badgeColor = isCli ? AppColors.coralRed : AppColors.mintTeal;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: badgeColor.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: badgeColor.withValues(alpha: 0.4)),
+      ),
+      child: Text(
+        isCli ? 'CLI' : 'IDE',
+        style: TextStyle(
+          fontSize: 9.5,
+          fontWeight: FontWeight.bold,
+          fontFamily: 'monospace',
+          color: badgeColor,
+        ),
+      ),
+    );
+  }
+
+  Widget _metaBadge(ThemeData theme, String label) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
       decoration: BoxDecoration(
@@ -361,16 +448,11 @@ class _WorkbenchLeftDockState extends State<WorkbenchLeftDock> {
                   dense: true,
                   visualDensity: const VisualDensity(vertical: -3),
                   selected: isSelected,
-                  selectedTileColor:
-                      AppColors.coralRed.withValues(alpha: 0.14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(6),
-                  ),
+                  selectedTileColor: AppColors.coralRed.withValues(alpha: 0.14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                   leading: Icon(
-                    entry.isDirectory
-                        ? Icons.folder_rounded
-                        : Icons.description_outlined,
+                    entry.isDirectory ? Icons.folder_rounded : Icons.description_outlined,
                     size: 15,
                     color: entry.isDirectory
                         ? AppColors.orbitalGold
@@ -392,18 +474,11 @@ class _WorkbenchLeftDockState extends State<WorkbenchLeftDock> {
                           icon: const Icon(Icons.alternate_email_rounded, size: 14),
                           visualDensity: VisualDensity.compact,
                           padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(
-                            minWidth: 24,
-                            minHeight: 24,
-                          ),
+                          constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
                         ),
-                  onTap: () {
-                    if (entry.isDirectory) {
-                      wb.loadDirectory(ctrl.client, entry.path);
-                    } else {
-                      wb.openFilePreview(ctrl.client, entry);
-                    }
-                  },
+                  onTap: () => entry.isDirectory
+                      ? wb.loadDirectory(ctrl.client, entry.path)
+                      : wb.openFilePreview(ctrl.client, entry),
                 );
               },
             ),

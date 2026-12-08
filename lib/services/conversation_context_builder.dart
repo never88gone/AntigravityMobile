@@ -100,6 +100,18 @@ class ConversationContextBuilder {
           .where((m) => m.role == 'user' && m.content.trim().isNotEmpty)
           .toList();
 
+  /// 从历史接力上下文模板中提取用户真实输入，避免列表中充斥模板前缀。
+  static String unwrapHandoffUserPrompt(String raw) {
+    final trimmed = raw.trim();
+    const marker = '【用户最新请求】';
+    final idx = trimmed.lastIndexOf(marker);
+    if (idx != -1) {
+      final extracted = trimmed.substring(idx + marker.length).trim();
+      if (extracted.isNotEmpty) return extracted;
+    }
+    return trimmed;
+  }
+
   static String _truncate(String raw, int limit) {
     final compact = raw.trim();
     if (compact.length <= limit) return compact;

@@ -260,7 +260,19 @@ class DesktopCliEngine implements AntigravityClient {
           final evName = json['event']?.toString() ?? '';
           if (evName == 'init') {
             final cid = json['conversation_id']?.toString();
-            if (cid != null && cid.isNotEmpty) resolvedConvId = cid;
+            if (cid != null && cid.isNotEmpty) {
+              resolvedConvId = cid;
+              unawaited(_workspaceService.recordStarted(
+                conversationId: cid,
+                workspace: cwd,
+                userMessage: ChatMessage(
+                  id: 'u_$runId',
+                  role: 'user',
+                  content: prompt,
+                  timestamp: DateTime.now().toUtc(),
+                ),
+              ));
+            }
             controller.add(AgentStreamEvent(
               type: 'init',
               runId: runId,

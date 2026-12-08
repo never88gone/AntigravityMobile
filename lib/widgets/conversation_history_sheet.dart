@@ -23,6 +23,7 @@ class ConversationHistorySheet extends StatefulWidget {
 class _ConversationHistorySheetState extends State<ConversationHistorySheet> {
   final TextEditingController _searchCtrl = TextEditingController();
   bool _refreshing = false;
+  String _sourceFilter = 'all';
 
   @override
   void initState() {
@@ -67,6 +68,8 @@ class _ConversationHistorySheetState extends State<ConversationHistorySheet> {
           builder: (context, _) {
             final query = _searchCtrl.text.trim().toLowerCase();
             final items = ctrl.conversations.where((c) {
+              if (_sourceFilter == 'cli' && !c.isCli) return false;
+              if (_sourceFilter == 'ide' && c.isCli) return false;
               if (query.isEmpty) return true;
               return c.title.toLowerCase().contains(query) ||
                   c.id.toLowerCase().contains(query) ||
@@ -118,6 +121,19 @@ class _ConversationHistorySheetState extends State<ConversationHistorySheet> {
                   ),
                 ),
                 const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      _buildFilterChip('all', '全部'),
+                      const SizedBox(width: 8),
+                      _buildFilterChip('cli', 'CLI 操控'),
+                      const SizedBox(width: 8),
+                      _buildFilterChip('ide', 'IDE 原生'),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
                 Expanded(
                   child: items.isEmpty
                       ? Center(
@@ -163,11 +179,35 @@ class _ConversationHistorySheetState extends State<ConversationHistorySheet> {
           isCurrent ? Icons.mark_chat_read_rounded : Icons.forum_outlined,
           color: isCurrent ? AppColors.mintTeal : AppColors.coralRed,
         ),
-        title: Text(
-          item.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w600),
+        title: Row(
+          children: [
+            Container(
+              margin: const EdgeInsets.only(right: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: (item.isCli ? AppColors.coralRed : AppColors.mintTeal)
+                    .withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                item.isCli ? 'CLI' : 'IDE',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  fontFamily: 'monospace',
+                  color: item.isCli ? AppColors.coralRed : AppColors.mintTeal,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
         ),
         subtitle: Text(
           subParts.isNotEmpty ? subParts.join(' · ') : item.id,
@@ -199,6 +239,15 @@ class _ConversationHistorySheetState extends State<ConversationHistorySheet> {
           widget.onSelected?.call();
         },
       ),
+    );
+  }
+
+  Widget _buildFilterChip(String key, String label) {
+    return ChoiceChip(
+      label: Text(label, style: const TextStyle(fontSize: 12)),
+      selected: _sourceFilter == key,
+      visualDensity: VisualDensity.compact,
+      onSelected: (_) => setState(() => _sourceFilter = key),
     );
   }
 }
