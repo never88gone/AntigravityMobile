@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:thl_antigravity/main.dart';
@@ -297,15 +296,23 @@ void main() {
     await tester.tap(find.text('设置'));
     await tester.pumpAndSettle();
     expect(find.text('外观与主题'), findsOneWidget);
+    expect(find.text('CLI 运行策略'), findsOneWidget);
+    expect(find.text('联系方式'), findsOneWidget);
+    expect(find.text('关于糖葫芦重力'), findsOneWidget);
+    // 设置一级页面保持清爽，联系方式细节仅在子页面展示
+    expect(find.text('https://www.thltv.com'), findsNothing);
 
-    await tester.scrollUntilVisible(
-      find.text('联系我们与官方渠道'),
-      300,
-      scrollable: find.byType(Scrollable).last,
-    );
+    await tester.tap(find.text('联系方式'));
+    await tester.pumpAndSettle();
     expect(find.text('联系我们与官方渠道'), findsOneWidget);
     expect(find.text('https://www.thltv.com'), findsOneWidget);
     expect(find.text('support@thltv.com'), findsOneWidget);
     expect(find.text('https://t.me/tanghulutvos'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('外观与主题'));
+    await tester.pumpAndSettle();
+    expect(find.text('主题配色模式'), findsOneWidget);
   });
 }

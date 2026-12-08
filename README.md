@@ -170,7 +170,13 @@ lib/
     ├── accounts_screen.dart                  # Gemini Pro 多会员切换中心
     ├── workspace_screen.dart                 # 工作区文件、历史会话与工具守护页
     ├── settings_hosts_screen.dart            # 主机连接、三模局域网发现与二维码配对页
-    ├── settings_screen.dart                  # 独立设置页（主题、CLI 设置、官方联系方式与版本信息）
+    ├── settings_screen.dart                  # 设置一级导航菜单页（跳转至各独立子页面）
+    ├── settings/                             # 设置各功能独立子页面
+    │   ├── settings_appearance_screen.dart   # 外观与主题模式页
+    │   ├── settings_cli_path_screen.dart     # 本机 agy 目录扫描与系统路径选择页
+    │   ├── settings_cli_policy_screen.dart   # CLI 全局策略页
+    │   ├── settings_contact_screen.dart      # 官方联系方式页（官网/邮箱/Telegram）
+    │   └── settings_about_screen.dart        # 应用版本与主机环境详情页
     └── qr_scanner_screen.dart                # 移动端相机扫码配对页
 ```
 
