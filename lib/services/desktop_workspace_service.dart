@@ -8,6 +8,7 @@ import '../models/chat_message.dart';
 import '../models/conversation_summary.dart';
 import '../models/workspace_entry.dart';
 import 'cli_environment_service.dart';
+import 'conversation_context_builder.dart';
 import 'conversation_history_service.dart';
 
 /// 负责桌面端工作区管理、本地文件浏览预览以及 CLI 历史会话列表与清理。
@@ -17,13 +18,19 @@ class DesktopWorkspaceService {
     ConversationHistoryService? historyService,
   })  : _envService = envService,
         _historyService =
-            historyService ?? ConversationHistoryService(envService: envService);
+            historyService ?? ConversationHistoryService(envService: envService) {
+    _contextBuilder = ConversationContextBuilder(
+      envService: _envService,
+      historyService: _historyService,
+    );
+  }
 
   static const _prefWorkspaceKey = 'thl_active_workspace';
   static const _prefRecentWorkspacesKey = 'thl_recent_workspaces';
 
   final CliEnvironmentService _envService;
   final ConversationHistoryService _historyService;
+  late final ConversationContextBuilder _contextBuilder;
   String _activeWorkspace = '';
   List<String> _recentWorkspaces = const [];
 
@@ -45,6 +52,18 @@ class DesktopWorkspaceService {
 
   Future<List<ChatMessage>> getConversationMessages(String conversationId) =>
       _historyService.loadConversationMessages(conversationId);
+
+  Future<bool> hasNativeCliDb(String conversationId) =>
+      _contextBuilder.hasNativeCliDb(conversationId);
+
+  Future<({String prompt, String? workspaceOverride})> buildHandoffInput({
+    required String conversationId,
+    required String userPrompt,
+  }) =>
+      _contextBuilder.buildHandoffInput(
+        conversationId: conversationId,
+        userPrompt: userPrompt,
+      );
 
   Future<void> recordExchange({
     required String conversationId,

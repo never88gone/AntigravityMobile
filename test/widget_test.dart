@@ -17,6 +17,7 @@ import 'package:thl_antigravity/models/remote_host_config.dart';
 import 'package:thl_antigravity/models/workspace_entry.dart';
 import 'package:thl_antigravity/services/antigravity_client.dart';
 import 'package:thl_antigravity/services/cli_environment_service.dart';
+import 'package:thl_antigravity/services/conversation_context_builder.dart';
 import 'package:thl_antigravity/services/conversation_history_service.dart';
 import 'package:thl_antigravity/services/credential_vault.dart';
 import 'package:thl_antigravity/services/desktop_cli_engine.dart';
@@ -332,6 +333,18 @@ void main() {
       expect(msgs.length, 2);
       expect(msgs[0].content, '请帮我查一下目录结构');
       expect(msgs[1].content, '当前目录结构包含 lib/ 和 test/。');
+
+      final builder = ConversationContextBuilder(
+        envService: CliEnvironmentService(),
+        historyService: svc,
+      );
+      expect(await builder.hasNativeCliDb('conv_test_001'), isFalse);
+      final handoff = await builder.buildHandoffInput(
+        conversationId: 'conv_test_001',
+        userPrompt: '获取当前修改的进度',
+      );
+      expect(handoff.prompt.contains('请帮我查一下目录结构'), isTrue);
+      expect(handoff.prompt.contains('获取当前修改的进度'), isTrue);
     } finally {
       await tmpDir.delete(recursive: true);
     }
@@ -355,6 +368,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('帮我看看之前的项目方案'), findsOneWidget);
     expect(find.text('这是之前的方案梳理结果。'), findsOneWidget);
+
+    // 打开对话提示词清单并校验可输出提取出的提示词
+    await tester.tap(find.byTooltip('查看与输出对话提示词'));
+    await tester.pumpAndSettle();
+    expect(find.text('对话提示词清单 (1)'), findsOneWidget);
+    expect(find.text('复制全部提示词'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
 
     expect(find.text('会员池'), findsOneWidget);
     await tester.tap(find.text('会员池'));

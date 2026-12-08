@@ -195,10 +195,10 @@ class AppController extends ChangeNotifier {
 
   Future<void> refreshAll() async {
     if (client == null) return;
+    unawaited(refreshModels());
     await Future.wait([
       refreshStatus(),
       refreshAccounts(),
-      refreshModels(),
       refreshConversations(),
       refreshWorkspaces(),
       refreshSettings(),

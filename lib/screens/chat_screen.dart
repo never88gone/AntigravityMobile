@@ -6,6 +6,8 @@ import '../widgets/account_quick_switcher_sheet.dart';
 import '../widgets/chat_composer.dart';
 import '../widgets/chat_message_bubble.dart';
 import '../widgets/conversation_history_sheet.dart';
+import '../widgets/conversation_sidebar.dart';
+import '../widgets/prompt_export_sheet.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
@@ -23,6 +25,7 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final ScrollController _scrollController = ScrollController();
+  bool _showSidebar = true;
 
   static const _quickPrompts = <({String title, String prompt})>[
     (
@@ -56,6 +59,21 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  void _openPromptSheet(AppController ctrl) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => PromptExportSheet(
+        conversationId: ctrl.activeConversationId,
+        messages: ctrl.messages,
+        onUsePrompt: (text) {
+          ctrl.sendMessage(text);
+          _scrollToBottom();
+        },
+      ),
+    );
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
@@ -80,12 +98,13 @@ class _ChatScreenState extends State<ChatScreen> {
         final activeAcc = ctrl.activeAccount;
         final fiveHourPct =
             activeAcc?.quota?.fiveHourBucket?.remainingPercent;
+        final isWide = MediaQuery.sizeOf(context).width >= 960;
 
-        return Column(
+        final mainChatPane = Column(
           children: [
             _buildTopBar(context, theme, ctrl, status?.workspacePath ?? '',
                 activeAcc?.displayName ?? status?.activeAccountEmail ?? '未登录',
-                fiveHourPct),
+                fiveHourPct, isWide),
             if (ctrl.bannerError != null)
               MaterialBanner(
                 backgroundColor:
@@ -129,6 +148,23 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ],
         );
+
+        if (isWide && _showSidebar && ctrl.client != null) {
+          return Row(
+            children: [
+              ConversationSidebar(
+                controller: ctrl,
+                onSelectConversation: (item) {
+                  ctrl.resumeConversation(item);
+                  _scrollToBottom();
+                },
+                onCollapse: () => setState(() => _showSidebar = false),
+              ),
+              Expanded(child: mainChatPane),
+            ],
+          );
+        }
+        return mainChatPane;
       },
     );
   }
@@ -140,6 +176,7 @@ class _ChatScreenState extends State<ChatScreen> {
     String workspacePath,
     String accountName,
     int? fiveHourPct,
+    bool isWide,
   ) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -151,6 +188,15 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
       child: Row(
         children: [
+          if (isWide && !_showSidebar && ctrl.client != null) ...[
+            IconButton(
+              tooltip: '展开对话列表',
+              onPressed: () => setState(() => _showSidebar = true),
+              icon: const Icon(Icons.menu_open_rounded, size: 20),
+              visualDensity: VisualDensity.compact,
+            ),
+            const SizedBox(width: 4),
+          ],
           ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: Image.asset(
@@ -167,21 +213,25 @@ class _ChatScreenState extends State<ChatScreen> {
               children: [
                 Row(
                   children: [
-                    Text(
-                      ctrl.client == null
-                          ? '未连接主机'
-                          : (ctrl.isUsingRemoteHost
-                              ? '遥控: ${ctrl.activeRemoteHost?.name ?? "远程电脑"}'
-                              : '本机终端直连'),
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
+                    Flexible(
+                      child: Text(
+                        ctrl.client == null
+                            ? '未连接主机'
+                            : (ctrl.isUsingRemoteHost
+                                ? '遥控: ${ctrl.activeRemoteHost?.name ?? "远程电脑"}'
+                                : '本机终端直连'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                     if (ctrl.activeConversationId != null) ...[
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
+                          horizontal: 5,
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
@@ -189,9 +239,9 @@ class _ChatScreenState extends State<ChatScreen> {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          '会话 ${ctrl.activeConversationId!.substring(0, 6)}',
+                          ctrl.activeConversationId!.substring(0, 6),
                           style: const TextStyle(
-                            fontSize: 10.5,
+                            fontSize: 10,
                             color: AppColors.coralRed,
                             fontFamily: 'monospace',
                           ),
@@ -223,7 +273,7 @@ class _ChatScreenState extends State<ChatScreen> {
               borderRadius: BorderRadius.circular(20),
               child: Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                 decoration: BoxDecoration(
                   color: theme.colorScheme.surfaceContainerHighest
                       .withValues(alpha: 0.7),
@@ -237,12 +287,12 @@ class _ChatScreenState extends State<ChatScreen> {
                   children: [
                     const Icon(
                       Icons.switch_account_rounded,
-                      size: 15,
+                      size: 14,
                       color: AppColors.coralRed,
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 4),
                     ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 110),
+                      constraints: BoxConstraints(maxWidth: isWide ? 110 : 64),
                       child: Text(
                         accountName,
                         overflow: TextOverflow.ellipsis,
@@ -252,7 +302,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                     ),
                     if (fiveHourPct != null) ...[
-                      const SizedBox(width: 5),
+                      const SizedBox(width: 4),
                       Text(
                         '$fiveHourPct%',
                         style: TextStyle(
@@ -268,16 +318,30 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 2),
+            IconButton(
+              tooltip: '查看与输出对话提示词',
+              onPressed: ctrl.messages.isEmpty ? null : () => _openPromptSheet(ctrl),
+              icon: const Icon(Icons.text_snippet_outlined, size: 19),
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.all(4),
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            ),
             IconButton(
               tooltip: '历史 AI 对话',
               onPressed: ctrl.isSending ? null : () => _openHistorySheet(ctrl),
-              icon: const Icon(Icons.history_rounded, size: 20),
+              icon: const Icon(Icons.history_rounded, size: 19),
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.all(4),
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
             ),
             IconButton(
               tooltip: '开启新会话',
               onPressed: ctrl.isSending ? null : ctrl.startNewConversation,
-              icon: const Icon(Icons.add_comment_outlined, size: 20),
+              icon: const Icon(Icons.add_comment_outlined, size: 19),
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.all(4),
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
             ),
           ],
         ],

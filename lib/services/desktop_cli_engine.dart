@@ -181,21 +181,39 @@ class DesktopCliEngine implements AntigravityClient {
   }) async* {
     final cliPath = await _envService.requireCliPath();
     final runId = DateTime.now().microsecondsSinceEpoch.toString();
+    var effectivePrompt = prompt;
+    String? effectiveConvId = conversationId;
+    String? workspaceOverride;
+
+    if (conversationId != null && conversationId.isNotEmpty) {
+      final hasCliDb = await _workspaceService.hasNativeCliDb(conversationId);
+      if (!hasCliDb) {
+        // IDE 历史对话不在 CLI 独立库中，自动注入历史提示词与问答摘要作为上下文接力
+        final handoff = await _workspaceService.buildHandoffInput(
+          conversationId: conversationId,
+          userPrompt: prompt,
+        );
+        effectivePrompt = handoff.prompt;
+        workspaceOverride = handoff.workspaceOverride;
+        effectiveConvId = null;
+      }
+    }
+
     final candidateCwd = (workspace != null && workspace.isNotEmpty)
         ? workspace
-        : _workspaceService.activeWorkspace;
+        : (workspaceOverride ?? _workspaceService.activeWorkspace);
     final cwd = (candidateCwd.isNotEmpty && await Directory(candidateCwd).exists())
         ? candidateCwd
         : _envService.homeDir();
 
     final args = <String>[
       '-p',
-      prompt,
+      effectivePrompt,
       '--output-format',
       'stream-json',
-      if (conversationId != null && conversationId.isNotEmpty) ...[
+      if (effectiveConvId != null && effectiveConvId.isNotEmpty) ...[
         '--conversation',
-        conversationId,
+        effectiveConvId,
       ],
       if (model != null && model.isNotEmpty) ...['--model', model],
       if (mode != ExecutionMode.defaultMode) ...['--mode', mode.cliValue],

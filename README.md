@@ -112,7 +112,7 @@ flowchart LR
 
 ### 4. 工作区、会话与高级 CLI 控制
 - **工作区文件浏览器**：支持切换电脑端工作目录（桌面端直接调起原生目录选择器，手机端支持浏览远程目录并设为活动工作区）与最高 256KB 的文本文件只读预览。
-- **CLI 历史会话管理**：解析 `agy conversations list --limit 50 --sort age` 列出所有历史线程，支持一键「续聊」（挂载 `--conversation <id>`）或执行 `agy conversations clean <id>` 清理。
+- **CLI 与 IDE 历史会话管理及提示词导出**：聚合 `~/.gemini/antigravity/conversations`、CLI 数据库及本地历史记录，支持宽屏常驻对话侧边栏搜索筛选、跨源智能上下文接力续聊（IDE 会话自动抽取历史提示词与近期摘要无缝衔接）、查看与提取全量用户提示词并一键复用或导出完整 Markdown 记录，以及清理历史会话。
 - **工具集与官方 Remote Control 守护进程**：集成查看 `agy mcp list`、`agy plugin list`、`agy agents`，并支持远程触发 `agy remote-control start|status|stop`。
 
 ---
@@ -122,7 +122,7 @@ flowchart LR
 本仓库严格遵守四项工程规范：
 1. **按功能分目录存放**：`models/`、`services/`、`state/`、`theme/`、`widgets/`、`screens/`；
 2. **一文件仅一个类**（含枚举、组件、数据模型与服务类）；
-3. **单文件/单类不超过 500 行**（当前所有源码文件均控制在 458 行以内）；
+3. **单文件/单类不超过 500 行**（当前所有源码文件均控制在 476 行以内）；
 4. **全局颜色唯一集中管理**：所有静态色值只定义在 [`lib/theme/app_colors.dart`](lib/theme/app_colors.dart)，其余文件一律引用 `AppColors` 或 `Theme.of(context).colorScheme`。
 
 ```text
@@ -141,7 +141,9 @@ lib/
 │   ├── cli_environment_service.dart          # CLI 探测、代理环境与 settings.json
 │   ├── credential_vault.dart                 # 加密多账号池与系统钥匙串/凭据管理器读写
 │   ├── desktop_account_service.dart          # 多账号登录、切号、批量配额检测与优选
-│   ├── desktop_workspace_service.dart        # 工作区目录浏览、预览与历史会话管理
+│   ├── desktop_workspace_service.dart        # 工作区目录浏览、历史会话聚合与消息记录提取
+│   ├── conversation_context_builder.dart     # IDE/跨源历史会话前置上下文与提示词接力构建器
+│   ├── conversation_history_service.dart     # 本地对话持久化归档与快速还原服务
 │   ├── desktop_cli_engine.dart               # 桌面端 CLI 调度门面与 stream-json 执行器
 │   ├── host_bridge_server.dart               # 桌面端内嵌 HTTP + WS + mDNS 桥接服务端
 │   ├── lan_udp_responder.dart                # 桌面端 UDP 广播信标应答与心跳广播
@@ -162,6 +164,7 @@ lib/
 ├── widgets/                                  # 可复用 UI 卡片与组件
 │   ├── account_card.dart / account_quick_switcher_sheet.dart / quota_progress_bar.dart
 │   ├── chat_composer.dart / chat_message_bubble.dart / step_timeline_card.dart
+│   ├── conversation_sidebar.dart / prompt_export_sheet.dart
 │   ├── markdown_message_view.dart / code_block_builder.dart
 │   └── host_bridge_card.dart / cli_settings_card.dart / cli_path_picker_card.dart / contact_links_card.dart
 └── screens/                                  # 主功能页面

@@ -18,7 +18,7 @@ class ChatSessionState extends ChangeNotifier {
   String selectedModel = '';
   ExecutionMode selectedMode = ExecutionMode.defaultMode;
   ReasoningEffort selectedEffort = ReasoningEffort.auto;
-  bool skipPermissions = false;
+  bool skipPermissions = true;
   bool sandbox = false;
 
   final List<ChatMessage> messages = [];
