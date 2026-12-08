@@ -3,6 +3,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../state/app_controller.dart';
 import '../theme/app_colors.dart';
+import '../widgets/cli_path_picker_card.dart';
 import '../widgets/cli_settings_card.dart';
 import '../widgets/contact_links_card.dart';
 
@@ -38,38 +39,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (info.packageName.isNotEmpty) _packageName = info.packageName;
       });
     } catch (_) {}
-  }
-
-  Future<void> _showCustomCliPathDialog() async {
-    final pathCtrl =
-        TextEditingController(text: widget.controller.hostStatus?.cliPath ?? '');
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('设置 Antigravity CLI 路径'),
-        content: TextField(
-          controller: pathCtrl,
-          decoration: const InputDecoration(
-            labelText: 'agy 可执行文件绝对路径',
-            hintText: '/Users/xxx/.local/bin/agy',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('保存并刷新'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) {
-      await widget.controller.localEngine?.setCustomCliPath(pathCtrl.text);
-      await widget.controller.refreshAll();
-    }
   }
 
   @override
@@ -132,6 +101,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 12),
+            CliPathPickerCard(controller: ctrl),
+            if (ctrl.isDesktopHostSupported && !ctrl.isUsingRemoteHost)
+              const SizedBox(height: 12),
             CliSettingsCard(controller: ctrl),
             const SizedBox(height: 12),
             const ContactLinksCard(),
@@ -187,14 +159,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             fontSize: 11.5,
                           ),
                         ),
-                    ],
-                    if (ctrl.isDesktopHostSupported && !ctrl.isUsingRemoteHost) ...[
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        onPressed: _showCustomCliPathDialog,
-                        icon: const Icon(Icons.terminal_rounded, size: 17),
-                        label: const Text('自定义 agy 可执行路径'),
-                      ),
                     ],
                   ],
                 ),

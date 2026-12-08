@@ -35,6 +35,8 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>用于扫描糖葫芦重力桌面端生成的连接配对二维码。</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>用于从相册选取桌面端配对二维码或工作区辅助文件。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>用于自动发现并连接局域网内运行 Antigravity CLI 的桌面主机。</string>
 	<key>NSBonjourServices</key>

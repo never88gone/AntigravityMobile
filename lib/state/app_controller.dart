@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/account_profile.dart';
 import '../models/chat_message.dart';
+import '../models/cli_candidate.dart';
 import '../models/cli_model_info.dart';
 import '../models/cli_settings_model.dart';
 import '../models/conversation_summary.dart';
@@ -19,6 +20,7 @@ import '../services/desktop_cli_engine.dart';
 import '../services/host_bridge_server.dart';
 import 'account_pool_state.dart';
 import 'chat_session_state.dart';
+import 'cli_path_state.dart';
 import 'host_connection_state.dart';
 
 /// 应用顶层状态协调器，聚合连接、多账号池与会话状态。
@@ -27,6 +29,7 @@ class AppController extends ChangeNotifier {
     _connection.addListener(notifyListeners);
     _accountPool.addListener(notifyListeners);
     _chatSession.addListener(notifyListeners);
+    _cliPathState.addListener(notifyListeners);
     if (initialClient != null) {
       _connection.activeClient = initialClient;
       _initializing = false;
@@ -38,6 +41,7 @@ class AppController extends ChangeNotifier {
   final HostConnectionState _connection = HostConnectionState();
   final AccountPoolState _accountPool = AccountPoolState();
   final ChatSessionState _chatSession = ChatSessionState();
+  final CliPathState _cliPathState = CliPathState();
 
   bool get isDesktopHostSupported =>
       !kIsWeb && (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
@@ -55,6 +59,10 @@ class AppController extends ChangeNotifier {
 
   String? _bannerError;
   String? get bannerError => _bannerError;
+
+  List<CliCandidate> get cliCandidates => _cliPathState.candidates;
+  bool get isDetectingCli => _cliPathState.isDetecting;
+  bool get isMacosSandboxed => _cliPathState.isSandboxed;
 
   HostStatus? get hostStatus => _connection.hostStatus;
   List<RemoteHostConfig> get savedHosts => _connection.savedHosts;
@@ -108,6 +116,7 @@ class AppController extends ChangeNotifier {
 
     if (isDesktopHostSupported) {
       await _connection.initDesktopHost();
+      unawaited(_cliPathState.detectCandidates(localEngine));
       await refreshAll();
     } else {
       final last = await _connection.findLastConnectedHost(prefs);
@@ -417,6 +426,33 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> detectLocalCliPaths() =>
+      _cliPathState.detectCandidates(localEngine);
+
+  Future<String> selectCliPath(String pathOrDir) async {
+    final resolved = await _cliPathState.selectPath(localEngine, pathOrDir);
+    await refreshAll();
+    return resolved;
+  }
+
+  Future<String?> pickCliDirectory() async {
+    final resolved = await _cliPathState.pickDirectory(
+      localEngine,
+      initialDirectory: hostStatus?.cliPath,
+    );
+    if (resolved != null) await refreshAll();
+    return resolved;
+  }
+
+  Future<String?> pickCliExecutable() async {
+    final resolved = await _cliPathState.pickExecutable(
+      localEngine,
+      initialDirectory: hostStatus?.cliPath,
+    );
+    if (resolved != null) await refreshAll();
+    return resolved;
+  }
+
   Future<String> runRemoteControlAction(String action, {String? machineName}) async {
     if (client == null) return '';
     final out = await client!.remoteControlAction(action, machineName: machineName);
@@ -429,9 +465,11 @@ class AppController extends ChangeNotifier {
     _connection.removeListener(notifyListeners);
     _accountPool.removeListener(notifyListeners);
     _chatSession.removeListener(notifyListeners);
+    _cliPathState.removeListener(notifyListeners);
     _connection.dispose();
     _accountPool.dispose();
     _chatSession.dispose();
+    _cliPathState.dispose();
     super.dispose();
   }
 }

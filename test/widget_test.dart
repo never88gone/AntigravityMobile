@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:thl_antigravity/main.dart';
@@ -15,6 +16,7 @@ import 'package:thl_antigravity/models/reasoning_effort.dart';
 import 'package:thl_antigravity/models/remote_host_config.dart';
 import 'package:thl_antigravity/models/workspace_entry.dart';
 import 'package:thl_antigravity/services/antigravity_client.dart';
+import 'package:thl_antigravity/services/cli_environment_service.dart';
 import 'package:thl_antigravity/services/credential_vault.dart';
 import 'package:thl_antigravity/services/desktop_cli_engine.dart';
 import 'package:thl_antigravity/services/discovery_service.dart';
@@ -255,6 +257,28 @@ void main() {
     }
   });
 
+  test('CliEnvironmentService 支持传入 agy 目录自动定位可执行文件并列出候选', () async {
+    SharedPreferences.setMockInitialValues({});
+    final tmpDir = await Directory.systemTemp.createTemp('thl_cli_dir_test_');
+    try {
+      final exeName = Platform.isWindows ? 'agy.exe' : 'agy';
+      final exeFile = File('${tmpDir.path}${Platform.pathSeparator}$exeName');
+      await exeFile.writeAsString('#!/bin/sh\necho 1.5.25\n');
+      if (!Platform.isWindows) {
+        await Process.run('chmod', ['+x', exeFile.path]);
+      }
+
+      final envSvc = CliEnvironmentService();
+      final resolved = await envSvc.setCustomCliPath(tmpDir.path);
+      expect(resolved, exeFile.path);
+
+      final candidates = await envSvc.detectCliCandidates();
+      expect(candidates.any((c) => c.path == exeFile.path && c.isSelected), isTrue);
+    } finally {
+      await tmpDir.delete(recursive: true);
+    }
+  });
+
   testWidgets('糖葫芦重力主页面渲染完整且支持 Tab 切换、设置页与联系方式', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final controller = AppController(initialClient: _FakeAntigravityClient());
@@ -273,6 +297,12 @@ void main() {
     await tester.tap(find.text('设置'));
     await tester.pumpAndSettle();
     expect(find.text('外观与主题'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('联系我们与官方渠道'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('联系我们与官方渠道'), findsOneWidget);
     expect(find.text('https://www.thltv.com'), findsOneWidget);
     expect(find.text('support@thltv.com'), findsOneWidget);

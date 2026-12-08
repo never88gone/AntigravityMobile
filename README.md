@@ -60,8 +60,9 @@ flowchart LR
 ## 二、核心技术方案详解
 
 ### 1. Antigravity CLI (`agy`) 调度与实时流式对话
-- **可执行文件自动探测**（`CliEnvironmentService.resolveCliPath`）：
-  - 支持自定义路径覆写，默认按优先级探测 `~/.local/bin/agy`、`~/.gemini/bin/agy`、`/opt/homebrew/bin/agy`、`/usr/local/bin/agy`（Windows 下探测 `%USERPROFILE%\.local\bin\agy.exe`、`%LOCALAPPDATA%\Programs\antigravity\agy.exe`）及系统 `which` / `where`。
+- **本地目录检测与图形化选择**（`CliEnvironmentService` + `CliPathPickerCard`）：
+  - 支持「检测本地 agy 目录」自动扫描并合并去重 `~/.local/bin`、`~/.gemini/bin`、`/opt/homebrew/bin`、`/usr/local/bin`、Windows `%USERPROFILE%\.local\bin` / `%LOCALAPPDATA%\Programs\antigravity` / `%APPDATA%\npm` 及系统 `PATH`（`which -a` / `where`）下所有候选版本；
+  - 支持桌面端「选择 agy 目录」或「选择可执行文件」（传入目录时自动识别其中的 `agy` / `agy.exe` / `agy.cmd`），在 macOS 下同时通过 `MacosBookmarkService` 生成持久化 Security-Scoped Bookmark，兼顾普通版与 App Store 沙盒版授权。
 - **macOS GUI 代理透传**（`CliEnvironmentService.buildCliEnv`）：
   - macOS 打包后的 `.app` 不会继承终端 Shell 的代理环境变量，因此在执行 `agy` 前自动调用 `scutil --proxy` 读取系统 HTTP/HTTPS 代理并注入 `http_proxy` / `https_proxy`，保证在复杂网络环境下正常访问 Google 服务。
 - **NDJSON 流式事件解析**（`DesktopCliEngine.sendPrompt`）：
@@ -131,7 +132,7 @@ lib/
 │   ├── account_profile.dart                  # 会员账号档案（含本地加密/远程脱敏序列化）
 │   ├── agent_stream_event.dart               # CLI NDJSON 流式事件模型
 │   ├── chat_message.dart / chat_step.dart    # 对话消息与工具/思考步骤模型
-│   ├── cli_model_info.dart / cli_settings_model.dart
+│   ├── cli_model_info.dart / cli_settings_model.dart / cli_candidate.dart
 │   ├── conversation_summary.dart / execution_mode.dart / reasoning_effort.dart
 │   ├── host_status.dart / remote_host_config.dart / workspace_entry.dart
 │   ├── quota_bucket.dart / quota_summary.dart / token_usage.dart
@@ -146,10 +147,12 @@ lib/
 │   ├── lan_udp_responder.dart                # 桌面端 UDP 广播信标应答与心跳广播
 │   ├── lan_udp_scanner.dart                  # 客户端 UDP 广播探测扫描器
 │   ├── lan_subnet_scanner.dart               # 客户端并发 HTTP /health 子网快扫器
+│   ├── macos_bookmark_service.dart           # macOS 原生文件选择与沙盒安全书签持久化
 │   ├── remote_bridge_client.dart             # 移动端/跨机端远程客户端实现
 │   └── discovery_service.dart                # 三模局域网服务发现协调器 (mDNS + UDP + HTTP)
 ├── state/                                    # 拆分后的响应式状态层
 │   ├── app_controller.dart                   # 顶层状态协调器
+│   ├── cli_path_state.dart                   # CLI 目录扫描与路径选取状态
 │   ├── host_connection_state.dart            # 主机连接与发现状态
 │   ├── account_pool_state.dart               # 多账号池与忙碌态
 │   └── chat_session_state.dart               # 流式对话与运行控制状态
@@ -160,7 +163,7 @@ lib/
 │   ├── account_card.dart / account_quick_switcher_sheet.dart / quota_progress_bar.dart
 │   ├── chat_composer.dart / chat_message_bubble.dart / step_timeline_card.dart
 │   ├── markdown_message_view.dart / code_block_builder.dart
-│   └── host_bridge_card.dart / cli_settings_card.dart / contact_links_card.dart
+│   └── host_bridge_card.dart / cli_settings_card.dart / cli_path_picker_card.dart / contact_links_card.dart
 └── screens/                                  # 主功能页面
     ├── home_shell.dart                       # 自适应 5 Tab 侧边栏 / 底部导航壳层
     ├── chat_screen.dart                      # 对话控制台
@@ -185,17 +188,13 @@ lib/
   flutter build apk --release
   ```
 
-### 2. macOS（Developer ID 独立分发适配）
-- 已在 `macos/Runner/DebugProfile.entitlements` 与 `Release.entitlements` 中关闭 App Sandbox（`com.apple.security.app-sandbox = false`），允许应用直接调用本机 `agy` CLI、读写 `~/.gemini` 与操作系统钥匙串。
+### 2. macOS（DMG 独立分发 + Mac App Store 沙盒双模式适配）
+- **独立 DMG 直连版**：默认使用 `macos/Runner/Release.entitlements`（关闭 App Sandbox），支持直接访问本机 `~/.local/bin/agy`、`~/.gemini` 与系统钥匙串，并通过 `ProcessInfo.beginActivity` 禁用 App Nap 保证手机连接不休眠。
+- **Mac App Store 上架版**：工程已预置 `macos/Runner/AppStore.entitlements`（启用 `app-sandbox`、`network.client/server`、`files.user-selected.read-write` 与 `files.bookmarks.app-scope`）、`macos/Runner/PrivacyInfo.xcprivacy`、`macos/ExportOptionsAppStore.plist` 及 `LSApplicationCategoryType` 分类配置；通过 `AppDelegate.swift` 的 Security-Scoped Bookmark 持久化授权用户选取的目录。注意提交 Mac App Store 审核时，若需在沙盒内执行用户本地 CLI 需明确声明由用户通过系统文件面板显式授权访问。
 - Bundle ID：`com.never88gone.antigravitymobile`，Team ID：`876385K952`。
-- 构建 macOS `.app`：
-  ```bash
-  flutter build macos --release
-  ```
-- 如需打包独立 DMG 分发并公证，可使用 `/Volumes/MacintoshData/Work/MY/Project/publicinfo/apple/thlredlook_developer_id.p12` 进行深层签名后提交 `xcrun notarytool`。
 
-### 3. iOS（Xcode 15.0+ 部署目标）
-- 已配置 `IPHONEOS_DEPLOYMENT_TARGET = 15.0`、Bundle ID `com.never88gone.antigravitymobile`、Team ID `876385K952`，并在 `Info.plist` 声明相机（扫码配对）与本地网络/Bonjour（`_thl-agy._tcp`）权限。
+### 3. iOS（Xcode 15.0+ & App Store 合规）
+- 已配置 `IPHONEOS_DEPLOYMENT_TARGET = 15.0`、Bundle ID `com.never88gone.antigravitymobile`、Team ID `876385K952`，在 `Info.plist` 声明相机、相册、本地网络、Bonjour（`_thl-agy._tcp`）、非豁免加密声明（`ITSAppUsesNonExemptEncryption = false`）与外链查询白名单（`https`/`http`/`mailto`/`tg`），并已配置主 App `ios/Runner/PrivacyInfo.xcprivacy`。
 - 无签名编译检查：
   ```bash
   flutter build ios --release --no-codesign

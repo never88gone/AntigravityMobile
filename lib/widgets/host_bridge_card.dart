@@ -110,11 +110,28 @@ class HostBridgeCard extends StatelessWidget {
                             fontSize: 12,
                           ),
                         ),
+                        const SizedBox(height: 6),
+                        Text(
+                          controller.hostStatus?.cliInstalled == true
+                              ? '本地代理 CLI 已就绪 (${controller.hostStatus!.cliVersion}) · 可直接供手机端远程调度'
+                              : '提示：尚未定位到本机 agy，请点击下方按钮选择安装目录后即可代理执行',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: controller.hostStatus?.cliInstalled == true
+                                ? AppColors.mintTeal
+                                : AppColors.warningOrange,
+                          ),
+                        ),
                         const SizedBox(height: 10),
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
                           children: [
+                            OutlinedButton.icon(
+                              onPressed: controller.pickCliDirectory,
+                              icon: const Icon(Icons.folder_open_rounded,
+                                  size: 16),
+                              label: const Text('选择 agy 目录'),
+                            ),
                             if (pairingUri != null)
                               OutlinedButton.icon(
                                 onPressed: () {

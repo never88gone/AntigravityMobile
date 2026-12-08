@@ -5,6 +5,7 @@ import 'dart:io';
 import '../models/account_profile.dart';
 import '../models/agent_stream_event.dart';
 import '../models/chat_step.dart';
+import '../models/cli_candidate.dart';
 import '../models/cli_model_info.dart';
 import '../models/cli_settings_model.dart';
 import '../models/conversation_summary.dart';
@@ -65,7 +66,10 @@ class DesktopCliEngine implements AntigravityClient {
     await _envService.resolveCliPath();
   }
 
-  Future<void> setCustomCliPath(String path) => _envService.setCustomCliPath(path);
+  Future<String> setCustomCliPath(String path) => _envService.setCustomCliPath(path);
+
+  Future<List<CliCandidate>> detectCliCandidates() =>
+      _envService.detectCliCandidates();
 
   Future<int> getSavedBridgePort() => _envService.getSavedBridgePort();
 
