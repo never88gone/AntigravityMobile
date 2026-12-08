@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../state/app_controller.dart';
 import '../theme/app_colors.dart';
@@ -8,6 +9,7 @@ import 'settings_hosts_screen.dart';
 import 'settings_screen.dart';
 import 'workspace_screen.dart';
 
+/// 应用顶层导航壳层：宽屏桌面渲染紧凑 IDE 活动栏并接入快捷键，窄屏移动端渲染底部导航栏。
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.controller});
 
@@ -19,6 +21,34 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _selectedIndex = 0;
+
+  static const _navItems = <({IconData icon, IconData selectedIcon, String label})>[
+    (
+      icon: Icons.chat_bubble_outline_rounded,
+      selectedIcon: Icons.chat_bubble_rounded,
+      label: '工作台',
+    ),
+    (
+      icon: Icons.switch_account_outlined,
+      selectedIcon: Icons.switch_account_rounded,
+      label: '会员池',
+    ),
+    (
+      icon: Icons.folder_copy_outlined,
+      selectedIcon: Icons.folder_copy_rounded,
+      label: '工作区',
+    ),
+    (
+      icon: Icons.settings_ethernet_rounded,
+      selectedIcon: Icons.settings_ethernet_rounded,
+      label: '主机',
+    ),
+    (
+      icon: Icons.settings_outlined,
+      selectedIcon: Icons.settings_rounded,
+      label: '设置',
+    ),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -37,19 +67,19 @@ class _HomeShellState extends State<HomeShell> {
                     borderRadius: BorderRadius.circular(24),
                     child: Image.asset(
                       'assets/branding/app_icon_1024.png',
-                      width: 88,
-                      height: 88,
+                      width: 84,
+                      height: 84,
                     ),
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 16),
                   const Text(
                     '糖葫芦重力',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                   const SizedBox(
-                    width: 24,
-                    height: 24,
+                    width: 22,
+                    height: 22,
                     child: CircularProgressIndicator(strokeWidth: 2.5),
                   ),
                 ],
@@ -74,77 +104,41 @@ class _HomeShellState extends State<HomeShell> {
 
         final isWide = MediaQuery.sizeOf(context).width >= 880;
         if (isWide) {
-          return Scaffold(
-            body: SafeArea(
-              child: Row(
-                children: [
-                  NavigationRail(
-                    selectedIndex: _selectedIndex,
-                    onDestinationSelected: (idx) =>
-                        setState(() => _selectedIndex = idx),
-                    labelType: NavigationRailLabelType.all,
-                    leading: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Image.asset(
-                          'assets/branding/app_icon_1024.png',
-                          width: 40,
-                          height: 40,
+          return CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.keyN, meta: true): () {
+                setState(() => _selectedIndex = 0);
+                if (!ctrl.isSending) ctrl.startNewConversation();
+              },
+              const SingleActivator(LogicalKeyboardKey.keyB, meta: true): () {
+                setState(() => _selectedIndex = 0);
+                ctrl.workbench.toggleLeftDock();
+              },
+              const SingleActivator(LogicalKeyboardKey.keyI, meta: true): () {
+                setState(() => _selectedIndex = 0);
+                ctrl.workbench.toggleRightInspector();
+              },
+              const SingleActivator(LogicalKeyboardKey.keyL, meta: true): () {
+                setState(() => _selectedIndex = 0);
+                ctrl.workbench.setRightTab(1);
+              },
+            },
+            child: Focus(
+              autofocus: true,
+              child: Scaffold(
+                body: SafeArea(
+                  child: Row(
+                    children: [
+                      _buildActivityBar(context, ctrl),
+                      Expanded(
+                        child: IndexedStack(
+                          index: _selectedIndex,
+                          children: pages,
                         ),
-                      ),
-                    ),
-                    destinations: const [
-                      NavigationRailDestination(
-                        icon: Icon(Icons.chat_bubble_outline_rounded),
-                        selectedIcon: Icon(
-                          Icons.chat_bubble_rounded,
-                          color: AppColors.coralRed,
-                        ),
-                        label: Text('对话台'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.switch_account_outlined),
-                        selectedIcon: Icon(
-                          Icons.switch_account_rounded,
-                          color: AppColors.coralRed,
-                        ),
-                        label: Text('会员池'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.folder_copy_outlined),
-                        selectedIcon: Icon(
-                          Icons.folder_copy_rounded,
-                          color: AppColors.coralRed,
-                        ),
-                        label: Text('工作区'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.settings_ethernet_rounded),
-                        selectedIcon: Icon(
-                          Icons.settings_ethernet_rounded,
-                          color: AppColors.coralRed,
-                        ),
-                        label: Text('主机'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.settings_outlined),
-                        selectedIcon: Icon(
-                          Icons.settings_rounded,
-                          color: AppColors.coralRed,
-                        ),
-                        label: Text('设置'),
                       ),
                     ],
                   ),
-                  const VerticalDivider(width: 1),
-                  Expanded(
-                    child: IndexedStack(
-                      index: _selectedIndex,
-                      children: pages,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           );
@@ -161,41 +155,128 @@ class _HomeShellState extends State<HomeShell> {
             selectedIndex: _selectedIndex,
             onDestinationSelected: (idx) =>
                 setState(() => _selectedIndex = idx),
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.chat_bubble_outline_rounded),
-                selectedIcon:
-                    Icon(Icons.chat_bubble_rounded, color: AppColors.coralRed),
-                label: '对话台',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.switch_account_outlined),
-                selectedIcon: Icon(Icons.switch_account_rounded,
-                    color: AppColors.coralRed),
-                label: '会员池',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.folder_copy_outlined),
-                selectedIcon:
-                    Icon(Icons.folder_copy_rounded, color: AppColors.coralRed),
-                label: '工作区',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.settings_ethernet_rounded),
-                selectedIcon: Icon(Icons.settings_ethernet_rounded,
-                    color: AppColors.coralRed),
-                label: '主机',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.settings_outlined),
-                selectedIcon:
-                    Icon(Icons.settings_rounded, color: AppColors.coralRed),
-                label: '设置',
-              ),
-            ],
+            destinations: _navItems
+                .map(
+                  (item) => NavigationDestination(
+                    icon: Icon(item.icon),
+                    selectedIcon:
+                        Icon(item.selectedIcon, color: AppColors.coralRed),
+                    label: item.label,
+                  ),
+                )
+                .toList(),
           ),
         );
       },
+    );
+  }
+
+  Widget _buildActivityBar(BuildContext context, AppController ctrl) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final cliOk = ctrl.hostStatus?.cliInstalled == true;
+    final bridgeRunning = ctrl.bridgeServer?.isRunning == true;
+
+    return Container(
+      width: 58,
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.workbenchStatusBar : AppColors.lightWorkbenchStatusBar,
+        border: Border(
+          right: BorderSide(color: theme.dividerColor.withValues(alpha: 0.45)),
+        ),
+      ),
+      child: Column(
+        children: [
+          const SizedBox(height: 10),
+          Tooltip(
+            message: '糖葫芦重力 · Antigravity 桌面控制台',
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.asset(
+                'assets/branding/app_icon_1024.png',
+                width: 32,
+                height: 32,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          for (var i = 0; i < _navItems.length; i++)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Tooltip(
+                message: _navItems[i].label,
+                child: InkWell(
+                  onTap: () => setState(() => _selectedIndex = i),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    width: 44,
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    decoration: BoxDecoration(
+                      color: _selectedIndex == i
+                          ? AppColors.coralRed.withValues(alpha: 0.16)
+                          : AppColors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                      border: _selectedIndex == i
+                          ? Border.all(
+                              color: AppColors.coralRed.withValues(alpha: 0.4),
+                            )
+                          : null,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _selectedIndex == i
+                              ? _navItems[i].selectedIcon
+                              : _navItems[i].icon,
+                          size: 20,
+                          color: _selectedIndex == i
+                              ? AppColors.coralRed
+                              : theme.colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _navItems[i].label,
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: _selectedIndex == i
+                                ? FontWeight.bold
+                                : FontWeight.w500,
+                            color: _selectedIndex == i
+                                ? AppColors.coralRed
+                                : theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          const Spacer(),
+          Tooltip(
+            message: cliOk ? '本机 Antigravity CLI 已就绪' : '未定位 Antigravity CLI',
+            child: Icon(
+              Icons.terminal_rounded,
+              size: 16,
+              color: cliOk ? AppColors.mintTeal : AppColors.dangerRed,
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (!ctrl.isUsingRemoteHost)
+            Tooltip(
+              message: bridgeRunning ? '手机遥控代理运行中' : '手机遥控代理已暂停',
+              child: Icon(
+                Icons.wifi_tethering_rounded,
+                size: 16,
+                color: bridgeRunning
+                    ? AppColors.mintTeal
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          const SizedBox(height: 12),
+        ],
+      ),
     );
   }
 }

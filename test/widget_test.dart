@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show Size;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -404,5 +405,34 @@ void main() {
     await tester.tap(find.text('外观与主题'));
     await tester.pumpAndSettle();
     expect(find.text('主题配色模式'), findsOneWidget);
+  });
+
+  testWidgets('宽屏桌面工作台渲染三栏布局与 Antigravity 操控中心', (tester) async {
+    tester.view.physicalSize = const Size(1360, 860);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    SharedPreferences.setMockInitialValues({});
+    final controller = AppController(initialClient: _FakeAntigravityClient());
+    await controller.refreshAll();
+
+    await tester.pumpWidget(ThlAntigravityApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    expect(find.text('对话 (1)'), findsOneWidget);
+    expect(find.text('文件树'), findsOneWidget);
+    expect(find.text('Antigravity 运行与桌面联动'), findsOneWidget);
+    expect(find.text('Remote Control 守护进程'), findsOneWidget);
+    expect(find.text('MCP / 插件 / Agents'), findsOneWidget);
+    expect(find.textContaining('⌘N 新对话'), findsOneWidget);
+
+    await tester.tap(find.text('文件树'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('返回上级目录'), findsOneWidget);
+
+    await tester.tap(find.text('提示词 (0)'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('自动抽取所有用户提示词'), findsOneWidget);
   });
 }

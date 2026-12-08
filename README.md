@@ -111,8 +111,9 @@ flowchart LR
     - `GET|POST /api/v1/settings`、`POST /api/v1/remote-control`、`POST /api/v1/runs/cancel`
 
 ### 4. 工作区、会话与高级 CLI 控制
-- **工作区文件浏览器**：支持切换电脑端工作目录（桌面端直接调起原生目录选择器，手机端支持浏览远程目录并设为活动工作区）与最高 256KB 的文本文件只读预览。
-- **CLI 与 IDE 历史会话管理及提示词导出**：聚合 `~/.gemini/antigravity/conversations`、CLI 数据库及本地历史记录，支持宽屏常驻对话侧边栏搜索筛选、跨源智能上下文接力续聊（IDE 会话自动抽取历史提示词与近期摘要无缝衔接）、查看与提取全量用户提示词并一键复用或导出完整 Markdown 记录，以及清理历史会话。
+- **工作区文件浏览器与代码预览**：支持切换电脑端工作目录（桌面端可直接从工作台顶部下拉或调用原生目录选择器切换，左右双栏同时支持展开文件树并点击 `@` 一键引用到对话），以及右侧无阻塞等宽代码只读预览（最高 256KB）。
+- **CLI 与 IDE 历史会话管理及提示词导出**：聚合 `~/.gemini/antigravity/conversations`、CLI 数据库及本地历史记录，支持桌面三栏左侧双模面板搜索筛选、跨源智能上下文接力续聊、右侧内联提示词时间线与一键复用/导出完整 Markdown 记录，以及清理历史会话。
+- **桌面端 Antigravity 原生联动中心**：宽屏三栏工作台右侧集成操控中心，支持一键在 Antigravity IDE 中打开当前工作区、一键在系统终端启动交互式 `agy`、管理 Remote Control 守护进程、启停局域网手机遥控代理与扫码弹窗、实时查看 MCP/插件/Agents，支持 `⌘N`、`⌘B`、`⌘I`、`⌘L` 及 `Enter` 发送 / `Shift+Enter` 换行等桌面快捷键。
 - **工具集与官方 Remote Control 守护进程**：集成查看 `agy mcp list`、`agy plugin list`、`agy agents`，并支持远程触发 `agy remote-control start|status|stop`。
 
 ---
@@ -122,7 +123,7 @@ flowchart LR
 本仓库严格遵守四项工程规范：
 1. **按功能分目录存放**：`models/`、`services/`、`state/`、`theme/`、`widgets/`、`screens/`；
 2. **一文件仅一个类**（含枚举、组件、数据模型与服务类）；
-3. **单文件/单类不超过 500 行**（当前所有源码文件均控制在 476 行以内）；
+3. **单文件/单类不超过 500 行**（当前所有源码文件均控制在 485 行以内）；
 4. **全局颜色唯一集中管理**：所有静态色值只定义在 [`lib/theme/app_colors.dart`](lib/theme/app_colors.dart)，其余文件一律引用 `AppColors` 或 `Theme.of(context).colorScheme`。
 
 ```text
@@ -144,6 +145,7 @@ lib/
 │   ├── desktop_workspace_service.dart        # 工作区目录浏览、历史会话聚合与消息记录提取
 │   ├── conversation_context_builder.dart     # IDE/跨源历史会话前置上下文与提示词接力构建器
 │   ├── conversation_history_service.dart     # 本地对话持久化归档与快速还原服务
+│   ├── desktop_launcher_service.dart         # 桌面端 Antigravity IDE、终端及文件管理器联动服务
 │   ├── desktop_cli_engine.dart               # 桌面端 CLI 调度门面与 stream-json 执行器
 │   ├── host_bridge_server.dart               # 桌面端内嵌 HTTP + WS + mDNS 桥接服务端
 │   ├── lan_udp_responder.dart                # 桌面端 UDP 广播信标应答与心跳广播
@@ -154,6 +156,7 @@ lib/
 │   └── discovery_service.dart                # 三模局域网服务发现协调器 (mDNS + UDP + HTTP)
 ├── state/                                    # 拆分后的响应式状态层
 │   ├── app_controller.dart                   # 顶层状态协调器
+│   ├── desktop_workbench_state.dart          # 三栏桌面工作台、文件预览与外部联动状态
 │   ├── cli_path_state.dart                   # CLI 目录扫描与路径选取状态
 │   ├── host_connection_state.dart            # 主机连接与发现状态
 │   ├── account_pool_state.dart               # 多账号池与忙碌态
@@ -164,7 +167,9 @@ lib/
 ├── widgets/                                  # 可复用 UI 卡片与组件
 │   ├── account_card.dart / account_quick_switcher_sheet.dart / quota_progress_bar.dart
 │   ├── chat_composer.dart / chat_message_bubble.dart / step_timeline_card.dart
-│   ├── conversation_sidebar.dart / prompt_export_sheet.dart
+│   ├── workbench_top_bar.dart / workbench_compact_bar.dart / pairing_qr_dialog.dart
+│   ├── workbench_left_dock.dart / workbench_right_inspector.dart / workbench_status_bar.dart / workbench_empty_state.dart
+│   ├── antigravity_control_panel.dart / prompt_timeline_panel.dart / file_preview_panel.dart / prompt_export_sheet.dart
 │   ├── markdown_message_view.dart / code_block_builder.dart
 │   └── host_bridge_card.dart / cli_settings_card.dart / cli_path_picker_card.dart / contact_links_card.dart
 └── screens/                                  # 主功能页面

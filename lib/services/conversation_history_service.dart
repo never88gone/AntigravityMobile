@@ -194,15 +194,25 @@ class ConversationHistoryService {
     return items;
   }
 
+  String _sqliteBinary() {
+    if (Platform.isMacOS && File('/usr/bin/sqlite3').existsSync()) {
+      return '/usr/bin/sqlite3';
+    }
+    return 'sqlite3';
+  }
+
   Future<List<ConversationSummary>> _readSqliteSummaries(String dbPath) async {
     if (Platform.isWindows || !await File(dbPath).exists()) return const [];
     try {
-      final res = await Process.run('sqlite3', [
-        '-json',
-        dbPath,
-        'SELECT conversation_id, title, preview, last_modified_time, workspace_uris '
-            'FROM conversation_summaries ORDER BY last_modified_time DESC LIMIT 60;',
-      ]);
+      final res = await Process.run(
+        _sqliteBinary(),
+        [
+          '-json',
+          dbPath,
+          'SELECT conversation_id, title, preview, last_modified_time, workspace_uris '
+              'FROM conversation_summaries ORDER BY last_modified_time DESC LIMIT 60;',
+        ],
+      ).timeout(const Duration(seconds: 4));
       if (res.exitCode != 0) return const [];
       final raw = res.stdout.toString().trim();
       if (raw.isEmpty || !raw.startsWith('[')) return const [];
@@ -402,11 +412,14 @@ class ConversationHistoryService {
     if (Platform.isWindows || !await File(dbPath).exists()) return const [];
     final safeId = id.replaceAll("'", '');
     try {
-      final res = await Process.run('sqlite3', [
-        '-json',
-        dbPath,
-        "SELECT user_body, agent_body FROM conversations_fts WHERE conversation_id='$safeId' ORDER BY chunk_index ASC LIMIT 40;",
-      ]);
+      final res = await Process.run(
+        _sqliteBinary(),
+        [
+          '-json',
+          dbPath,
+          "SELECT user_body, agent_body FROM conversations_fts WHERE conversation_id='$safeId' ORDER BY chunk_index ASC LIMIT 40;",
+        ],
+      ).timeout(const Duration(seconds: 4));
       if (res.exitCode != 0) return const [];
       final raw = res.stdout.toString().trim();
       if (raw.isEmpty || !raw.startsWith('[')) return const [];

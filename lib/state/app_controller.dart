@@ -21,6 +21,7 @@ import '../services/host_bridge_server.dart';
 import 'account_pool_state.dart';
 import 'chat_session_state.dart';
 import 'cli_path_state.dart';
+import 'desktop_workbench_state.dart';
 import 'host_connection_state.dart';
 
 /// 应用顶层状态协调器，聚合连接、多账号池与会话状态。
@@ -30,6 +31,7 @@ class AppController extends ChangeNotifier {
     _accountPool.addListener(notifyListeners);
     _chatSession.addListener(notifyListeners);
     _cliPathState.addListener(notifyListeners);
+    workbench.addListener(notifyListeners);
     if (initialClient != null) {
       _connection.activeClient = initialClient;
       _initializing = false;
@@ -42,6 +44,7 @@ class AppController extends ChangeNotifier {
   final AccountPoolState _accountPool = AccountPoolState();
   final ChatSessionState _chatSession = ChatSessionState();
   final CliPathState _cliPathState = CliPathState();
+  final DesktopWorkbenchState workbench = DesktopWorkbenchState();
 
   bool get isDesktopHostSupported =>
       !kIsWeb && (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
@@ -118,11 +121,12 @@ class AppController extends ChangeNotifier {
     if (isDesktopHostSupported) {
       await _connection.initDesktopHost();
       unawaited(_cliPathState.detectCandidates(localEngine));
-      await refreshAll();
+      unawaited(workbench.detectIdeApp());
+      unawaited(refreshAll());
     } else {
       final last = await _connection.findLastConnectedHost(prefs);
       if (last != null) {
-        await connectToRemoteHost(last, silent: true);
+        unawaited(connectToRemoteHost(last, silent: true));
       }
     }
 
@@ -196,13 +200,15 @@ class AppController extends ChangeNotifier {
   Future<void> refreshAll() async {
     if (client == null) return;
     unawaited(refreshModels());
+    unawaited(refreshToolsOverview());
+    unawaited(refreshAccounts());
     await Future.wait([
       refreshStatus(),
-      refreshAccounts(),
       refreshConversations(),
       refreshWorkspaces(),
       refreshSettings(),
     ]);
+    unawaited(workbench.loadDirectory(client, hostStatus?.workspacePath ?? ''));
   }
 
   Future<void> refreshStatus() async {
@@ -401,6 +407,7 @@ class AppController extends ChangeNotifier {
       await client!.setActiveWorkspace(path);
       await refreshStatus();
       await refreshWorkspaces();
+      unawaited(workbench.loadDirectory(client, path));
     } catch (e) {
       _bannerError = e.toString();
       notifyListeners();
@@ -467,10 +474,12 @@ class AppController extends ChangeNotifier {
     _accountPool.removeListener(notifyListeners);
     _chatSession.removeListener(notifyListeners);
     _cliPathState.removeListener(notifyListeners);
+    workbench.removeListener(notifyListeners);
     _connection.dispose();
     _accountPool.dispose();
     _chatSession.dispose();
     _cliPathState.dispose();
+    workbench.dispose();
     super.dispose();
   }
 }

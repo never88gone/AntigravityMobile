@@ -23,9 +23,14 @@ class AppTheme {
         color: AppColors.spaceCard,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(12),
           side: const BorderSide(color: AppColors.spaceBorder, width: 1),
         ),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: AppColors.spaceBorder,
+        thickness: 1,
+        space: 1,
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.spaceNavy,
@@ -87,9 +92,14 @@ class AppTheme {
         color: AppColors.lightSurface,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(12),
           side: const BorderSide(color: AppColors.lightCardBorder, width: 1),
         ),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: AppColors.lightCardBorder,
+        thickness: 1,
+        space: 1,
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.lightBackground,

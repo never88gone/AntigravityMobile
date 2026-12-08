@@ -19,6 +19,10 @@ class AppColors {
   static const Color spaceCard = Color(0xFF182032);
   static const Color spaceElevated = Color(0xFF212B42);
   static const Color spaceBorder = Color(0xFF2B3854);
+  static const Color workbenchSidebar = Color(0xFF131A29);
+  static const Color workbenchToolbar = Color(0xFF151D2E);
+  static const Color workbenchStatusBar = Color(0xFF0C101B);
+  static const Color workbenchHover = Color(0xFF1D263B);
 
   // 代码块终端色
   static const Color codeBlockBg = Color(0xFF0B0F19);
@@ -33,6 +37,8 @@ class AppColors {
   static const Color lightInputFill = Color(0xFFF1F5F9);
   static const Color lightInputBorder = Color(0xFFE2E8F0);
   static const Color lightTextPrimary = Color(0xFF111827);
+  static const Color lightWorkbenchSidebar = Color(0xFFF8FAFC);
+  static const Color lightWorkbenchStatusBar = Color(0xFFEFF2F7);
 
   // 通用透明与中性色
   static const Color pureWhite = Colors.white;
