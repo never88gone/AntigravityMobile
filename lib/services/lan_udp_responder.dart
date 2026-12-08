@@ -31,6 +31,7 @@ class LanUdpResponder {
         InternetAddress.anyIPv4,
         listenPort,
         reuseAddress: true,
+        reusePort: !Platform.isWindows,
       );
       _socket!.broadcastEnabled = true;
       _socket!.listen((event) {

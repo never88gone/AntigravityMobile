@@ -66,13 +66,14 @@ class HostBridgeServer {
     );
 
     _server!.listen(_handleHttpRequest);
-    await _registerMdns();
     _udpResponder = LanUdpResponder(
       httpPortProvider: () => _port,
       addressesProvider: () => _lanAddresses,
       listenPort: _udpListenPort,
     );
     await _udpResponder!.start();
+    // mDNS 注册交由后台异步完成，避免系统 Bonjour 回调延迟阻断桥接与 UDP 启动
+    unawaited(_registerMdns());
   }
 
   Future<void> stop() async {
